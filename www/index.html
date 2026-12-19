@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>赤红矩阵 V39 — 矩阵塔防</title>
-  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="tailwind.css" />
   <style>
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
     html, body {
@@ -585,6 +585,9 @@
         }
       }
 
+      // 所有"像素距离/速度"都乘这个系数，让它们跟着格子大小一起缩放（基准格子 56px）
+      function pxScale() { return grid.cell / 56; }
+
       function cellToWorld(c, r) {
         return { x: grid.x + (c + 0.5) * grid.cell, y: grid.y + (r + 0.5) * grid.cell };
       }
@@ -787,7 +790,7 @@
         const lvMult = 1 + (level - 1) * 0.36 + labLv * 0.14;
         return {
           dmg: Math.round(def.dmg * lvMult),
-          range: def.range + (level - 1) * 10,
+          range: (def.range + (level - 1) * 10) * pxScale(),
           rate: Math.max(0.2, def.rate * Math.pow(0.92, level - 1))
         };
       }
@@ -1438,7 +1441,7 @@
           const dx = target.x - e.x;
           const dy = target.y - e.y;
           const dist = Math.hypot(dx, dy);
-          const spd = e.speed * (e.slowTimer > 0 ? 0.52 : 1) * (e.kind === 'berserker' && e.hp < e.maxHp * 0.5 ? 1.7 : 1) * simDt;
+          const spd = e.speed * pxScale() * (e.slowTimer > 0 ? 0.52 : 1) * (e.kind === 'berserker' && e.hp < e.maxHp * 0.5 ? 1.7 : 1) * simDt;
           if (dist <= spd) {
             e.x = target.x; e.y = target.y; e.pathIdx = nextIdx;
             if (nextIdx >= path.length - 1) {
@@ -1487,7 +1490,7 @@
                 // [新增] 雷霆塔：闪电链，额外弹跳到附近最多 2 个敌人，伤害 60%
                 if (t.type === 'tesla') {
                   const chained = state.enemies
-                    .filter(e => !e.dead && e !== target && Math.hypot(e.x - target.x, e.y - target.y) <= 90)
+                    .filter(e => !e.dead && e !== target && Math.hypot(e.x - target.x, e.y - target.y) <= 90 * pxScale())
                     .sort((a, b) => Math.hypot(a.x - target.x, a.y - target.y) - Math.hypot(b.x - target.x, b.y - target.y))
                     .slice(0, 2);
                   for (const ce of chained) {
@@ -1521,20 +1524,20 @@
         for (let i = state.projectiles.length - 1; i >= 0; i--) {
           const pr = state.projectiles[i];
           pr.prevX = pr.x; pr.prevY = pr.y;
-          pr.x += Math.cos(pr.angle) * pr.speed * simDt;
-          pr.y += Math.sin(pr.angle) * pr.speed * simDt;
+          pr.x += Math.cos(pr.angle) * pr.speed * pxScale() * simDt;
+          pr.y += Math.sin(pr.angle) * pr.speed * pxScale() * simDt;
           pr.life -= simDt;
           let hit = false;
           for (const e of state.enemies) {
             if (e.dead) continue; // [修复] 子弹不再命中已死亡的敌人
-            if (Math.hypot(e.x - pr.x, e.y - pr.y) < 20) {
+            if (Math.hypot(e.x - pr.x, e.y - pr.y) < 20 * pxScale()) {
               let hitDmg = pr.dmg;
               // [新增] 圣盾炮：对装甲、重型、首领额外 +25% 伤害
               if (pr.type === 'aegis' && (e.kind === 'armor' || e.kind === 'juggernaut' || e.kind === 'boss')) hitDmg *= 1.25;
               damageEnemy(e, hitDmg, pr.type, Math.random() < 0.16);
               if (pr.type === 'vortex' || pr.type === 'nova' || pr.type === 'mortar') {
-                state.shockwaves.push({ x: pr.x, y: pr.y, r: 6, maxR: (pr.type === 'nova' ? 60 : pr.type === 'mortar' ? 72 : 44), color: pr.color, alpha: 0.8 });
-                const aoeR = (pr.type === 'nova' ? 60 : pr.type === 'mortar' ? 72 : 44);
+                state.shockwaves.push({ x: pr.x, y: pr.y, r: 6, maxR: (pr.type === 'nova' ? 60 : pr.type === 'mortar' ? 72 : 44) * pxScale(), color: pr.color, alpha: 0.8 });
+                const aoeR = (pr.type === 'nova' ? 60 : pr.type === 'mortar' ? 72 : 44) * pxScale();
                 for (const other of state.enemies) {
                   if (other.dead || other === e) continue;
                   if (Math.hypot(other.x - pr.x, other.y - pr.y) > aoeR) continue;
@@ -1549,6 +1552,7 @@
                 if (pr.type === 'vortex') e.slowTimer = 2;
                 if (pr.type === 'mortar') { spawnSparks(pr.x, pr.y, '#fbbf24', 16, 170); state.shake = Math.max(state.shake, 3); sfx('mortarhit'); }
               }
+              state.shockwaves.push({ x: pr.x, y: pr.y, r: 2, maxR: 18 * pxScale(), color: pr.color, alpha: 0.55 });
               hit = true;
               break;
             }
@@ -1883,13 +1887,18 @@
         ctx.save();
         if (state.shake > 0) ctx.translate((Math.random() - 0.5) * state.shake, (Math.random() - 0.5) * state.shake);
         drawScene(g, map);
+        {
+          const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.75);
+          vg.addColorStop(0, 'rgba(2,6,23,0)'); vg.addColorStop(1, 'rgba(2,6,23,0.55)');
+          ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+        }
 
         if (state.ghost && state.mode === 'play') {
           const { c, r, type } = state.ghost, p = cellToWorld(c, r), def = TOWERS[type];
           const valid = !isPathCell(c, r) && !state.towers.some(t => t.c === c && t.r === r);
           const col = valid ? '#34d399' : '#f43f5e', x = g.x + c * g.cell, y = g.y + r * g.cell;
           ctx.save();
-          ctx.beginPath(); ctx.arc(p.x, p.y, def.range, 0, TAU); ctx.fillStyle = rgba(col, 0.07); ctx.fill(); ctx.strokeStyle = rgba(col, 0.5); ctx.setLineDash([6, 5]); ctx.lineWidth = 1.6; ctx.stroke(); ctx.setLineDash([]);
+          ctx.beginPath(); ctx.arc(p.x, p.y, def.range * pxScale(), 0, TAU); ctx.fillStyle = rgba(col, 0.07); ctx.fill(); ctx.strokeStyle = rgba(col, 0.5); ctx.setLineDash([6, 5]); ctx.lineWidth = 1.6; ctx.stroke(); ctx.setLineDash([]);
           ctx.fillStyle = rgba(col, 0.25 + 0.1 * Math.sin(T * 6)); ctx.fillRect(x + 2, y + 2, g.cell - 4, g.cell - 4);
           ctx.strokeStyle = col; ctx.lineWidth = 2.5; const L = g.cell * 0.22;
           for (const [cx, cy, sx, sy] of [[x + 3, y + 3, 1, 1], [x + g.cell - 3, y + 3, -1, 1], [x + 3, y + g.cell - 3, 1, -1], [x + g.cell - 3, y + g.cell - 3, -1, -1]]) { ctx.beginPath(); ctx.moveTo(cx, cy + sy * L); ctx.lineTo(cx, cy); ctx.lineTo(cx + sx * L, cy); ctx.stroke(); }
