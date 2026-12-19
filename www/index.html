@@ -96,6 +96,15 @@
   <div id="rotate-root">
     <canvas id="game-canvas"></canvas>
 
+    <!-- 新版本提示条（自动检查更新） -->
+    <div id="update-banner" class="glass pointer-events-auto absolute left-1/2 top-16 z-[80] hidden -translate-x-1/2 items-center gap-2 rounded-2xl px-3.5 py-2">
+      <span id="update-text" class="text-xs font-semibold text-emerald-200"></span>
+      <button type="button" id="btn-update-go" class="btn-tactile rounded-xl bg-emerald-400 px-3 py-1 text-xs font-bold text-slate-950">去下载</button>
+      <button type="button" id="btn-update-close" class="btn-tactile rounded-xl bg-slate-700 px-3 py-1 text-xs font-bold text-slate-200">稍后</button>
+    </div>
+    <!-- 右下角版本号 -->
+    <div id="version-badge" class="pointer-events-none absolute bottom-2 right-3 z-[70] rounded-lg bg-slate-950/70 px-2 py-0.5 text-[11px] font-bold text-slate-400">v1.0</div>
+
     <!-- 顶部 HUD -->
     <header id="hud-top" class="pointer-events-none absolute top-0 left-0 right-0 z-30 flex items-center justify-between gap-2 px-3 pt-2.5 sm:px-5">
       <div class="glass pointer-events-auto flex items-center gap-2 rounded-2xl px-3 py-1.5 text-xs sm:text-sm">
@@ -158,7 +167,7 @@
       <div class="glass flex max-h-[94%] w-full max-w-3xl flex-col overflow-hidden rounded-3xl p-4 sm:p-5">
         <div class="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-700/60 pb-3">
           <div>
-            <h1 class="text-lg font-black tracking-wider text-rose-400 sm:text-2xl">赤红矩阵 V39</h1>
+            <h1 class="text-lg font-black tracking-wider text-rose-400 sm:text-2xl">赤红矩阵</h1>
             <p class="text-[11px] text-slate-400 sm:text-xs">海岛电路塔防 · 多彩道路 · 自动存档 · 阵地管理</p>
           </div>
           <div class="flex flex-wrap items-center gap-1.5 text-xs">
@@ -2122,6 +2131,45 @@
         const bar = document.getElementById('wave-bar'); if (bar) bar.style.opacity = state.mode === 'play' ? '1' : '0';
       }
       setInterval(refreshHud, 150);
+
+      // ==================== 版本显示与自动检查更新 ====================
+      const APP_VERSION = '1.0';
+      // 更新信息文件的地址（仓库必须是公开的，否则网址无法访问）。把 REPO_NAME 换成你的仓库名。
+      const UPDATE_URL = 'https://raw.githubusercontent.com/LMM-823/LMM67LMM/main/version.json';
+      function isNewerVersion(remote, local) {
+        const a = String(remote).split('.').map(Number), b = String(local).split('.').map(Number);
+        for (let i = 0; i < Math.max(a.length, b.length); i++) {
+          const x = a[i] || 0, y = b[i] || 0;
+          if (x !== y) return x > y;
+        }
+        return false;
+      }
+      function showUpdateBanner(info) {
+        const banner = document.getElementById('update-banner');
+        document.getElementById('update-text').textContent = `发现新版本 v${info.version}` + (info.notes ? `：${info.notes}` : '');
+        document.getElementById('btn-update-go').onclick = () => window.open(info.url || 'https://github.com', '_blank');
+        banner.classList.remove('hidden');
+        banner.classList.add('flex');
+      }
+      function checkForUpdate() {
+        if (UPDATE_URL.includes('REPO_NAME')) return; // 还没配置地址时不检查，也不报错
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 8000);
+        fetch(UPDATE_URL + '?t=' + Date.now(), { cache: 'no-store', signal: ctrl.signal })
+          .then(r => (r.ok ? r.json() : null))
+          .then(info => {
+            if (info && info.version && isNewerVersion(info.version, APP_VERSION)) showUpdateBanner(info);
+          })
+          .catch(() => {})
+          .finally(() => clearTimeout(timer));
+      }
+      document.getElementById('btn-update-close').addEventListener('click', () => {
+        const banner = document.getElementById('update-banner');
+        banner.classList.add('hidden');
+        banner.classList.remove('flex');
+      });
+      document.getElementById('version-badge').textContent = 'v' + APP_VERSION;
+      checkForUpdate();
 
       let lastTs = performance.now();
       function loop(ts) {
