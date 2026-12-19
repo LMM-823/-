@@ -1,0 +1,8 @@
+{
+	"appId": "com.crimsonmatrix.v39",
+	"appName": "赤红矩阵 V39",
+	"webDir": "www",
+	"android": {
+		"allowMixedContent": false
+	}
+}
