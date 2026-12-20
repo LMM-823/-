@@ -297,7 +297,7 @@
       </div>
     </section>
 
-    <input type="file" id="import-save-input" accept=".json,application/json" class="hidden" />
+    <input type="file" id="import-save-input" accept="*/*" class="hidden" />
 
     <!-- 战中菜单三按钮弹窗 -->
     <section id="pause-menu-modal" class="absolute inset-0 z-50 hidden items-center justify-center bg-slate-950/75 p-4 backdrop-blur-md">
@@ -765,6 +765,7 @@
           return FS.writeFile({ path: filename, data: text, directory: 'CACHE', encoding: 'utf8' })
             .then(r => Share.share({ title: filename, url: r.uri, dialogTitle: '导出存档' }));
         }
+        if (Cap) return Promise.reject(new Error('native-plugin-missing'));
         const blob = new Blob([text], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -784,33 +785,61 @@
         };
         const stamp = new Date().toISOString().slice(0, 10);
         saveTextFile(`crimson_grid_save_${stamp}.json`, JSON.stringify(payload, null, 2))
-          .then(() => showToast('存档已导出'))
-          .catch(() => showToast('导出失败'));
+          .then(() => showToast('存档已导出：请把文件保存到手机里（如文件管理、微信文件传输），卸载前要保留它'))
+          .catch(e => showToast(e && e.message === 'native-plugin-missing' ? '这个安装包不支持导出，请安装最新版本' : '导出失败或已取消'));
       }
 
+      // 应用内的确认框（不用浏览器的 confirm，手机 App 里 confirm 可能不弹出，导致导入被静默取消）
+      function askConfirm(message, infoOnly = false) {
+        return new Promise(resolve => {
+          const mask = document.createElement('div');
+          mask.id = 'import-panel';
+          mask.style.cssText = 'position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;background:rgba(2,6,23,.75);padding:20px';
+          mask.innerHTML = `<div style="max-width:320px;width:100%;border-radius:18px;border:1px solid rgba(34,211,238,.5);background:#0f172a;padding:18px;color:#e2e8f0;font-size:14px;line-height:1.6">
+            <div style="margin-bottom:14px">${message}</div>
+            <div style="display:flex;gap:10px;justify-content:flex-end">
+              ${infoOnly ? '' : '<button type="button" data-no style="border-radius:12px;padding:8px 14px;font-weight:700;background:#1e293b;color:#cbd5e1;border:1px solid #475569">取消</button>'}
+              <button type="button" data-yes style="border-radius:12px;padding:8px 14px;font-weight:800;background:#f43f5e;color:#fff;border:0">${infoOnly ? '关闭' : '确定导入'}</button>
+            </div></div>`;
+          const done = v => { mask.remove(); resolve(v); };
+          mask.querySelector('[data-yes]').addEventListener('click', () => done(true));
+          if (!infoOnly) mask.querySelector('[data-no]').addEventListener('click', () => done(false));
+          document.body.appendChild(mask);
+        });
+      }
       function importSaveFile(file) {
-        if (!file) return;
+        if (!file) { askConfirm('没有收到文件。请重新点“导入存档”并选择文件。', true); return; }
         const reader = new FileReader();
-        reader.onload = () => {
+        reader.onerror = () => askConfirm('读取文件失败：' + (reader.error ? reader.error.message : '未知错误') + '。请换一个位置的文件再试。', true);
+        reader.onload = async () => {
+          const text = String(reader.result || '').replace(/^\uFEFF/, '').trim();
           let data = null;
-          try { data = JSON.parse(String(reader.result)); } catch (_) { data = null; }
-          if (!data || data.format !== BACKUP_FORMAT || !data.save || typeof data.save !== 'object' || !Array.isArray(data.save.unlocked)) {
-            showToast('不是有效的存档文件');
+          try { data = JSON.parse(text); } catch (_) { data = null; }
+          if (!data || typeof data !== 'object') {
+            askConfirm('这个文件不是存档（无法解析为 JSON）。文件大小：' + text.length + ' 字符。请选择“导出存档”生成的 crimson_grid_save 开头的 .json 文件。', true);
             return;
           }
-          if (!confirm('导入会覆盖这台设备上的当前存档，确定继续吗？')) return;
+          if (data.format !== BACKUP_FORMAT || !data.save || typeof data.save !== 'object' || !Array.isArray(data.save.unlocked)) {
+            askConfirm('文件格式不对：找不到存档内容（format 应为 ' + BACKUP_FORMAT + '）。请选择“导出存档”生成的文件。', true);
+            return;
+          }
+          const sv = data.save;
+          const summary = '文件里的存档：矩晶 ' + (sv.crystal || 0) + '，等级 ' + (sv.level || 1) + '，已购单位 ' + sv.unlocked.length + ' 个，速度 ' + (sv.speedMax || 2) + 'X。';
+          const ok = await askConfirm('导入会覆盖这台设备上的当前存档。' + summary + '<br>确定导入吗？');
+          if (!ok) return;
           window.__importing = true;
           try {
-            const js = JSON.stringify(data.save);
+            const js = JSON.stringify(sv);
             localStorage.setItem(STORAGE_KEY, js);
             localStorage.setItem(BACKUP_KEY, js);
             clearSavedRun();
-          } catch (_) {
+          } catch (e) {
             window.__importing = false;
-            showToast('导入失败');
+            askConfirm('写入存档失败：' + (e && e.message ? e.message : '浏览器禁止保存数据') + '。', true);
             return;
           }
-          location.reload();
+          showToast('存档已导入，正在刷新…');
+          setTimeout(() => location.reload(), 900);
         };
         reader.readAsText(file);
       }
@@ -2974,6 +3003,7 @@
       // 更新日志：每次更新都在这里加一条，最新的放在最前面（date 为日期，items 为内容）
       const CHANGELOG = [
         { date: '2026-12-20（大地图与通关奖励）', items: [
+          '导出存档：安卓上会弹出分享菜单，请把文件保存到手机里（卸载前要保留）。导入时用应用内的确认框，并给出清楚的成功或失败提示。',
           '无尽模式现在也有奖励：每通过第 10、20、30、40、50 波，额外获得 60、100、150、220、300 矩晶（数值待实测调整）。',
           '六张地图全部变大（由 12×7 扩大到 15×9），路线更长、更有变化。',
           '地图的路面光晕和边框会跟随每张地图的主色发光，更有霓虹感。',
