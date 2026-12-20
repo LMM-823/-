@@ -204,6 +204,7 @@
         <span class="text-sm font-bold text-slate-300">矩晶</span>
         <span id="home-crystal" class="font-black text-cyan-300" style="font-size:26px;line-height:1">0</span>
       </div>
+      <div id="home-level" style="position:absolute;left:16px;bottom:16px;z-index:2" class="rounded-2xl border border-amber-400/60 bg-slate-900/90 px-3 py-2 shadow-lg"></div>
       <div class="text-center">
         <h1 class="font-black tracking-wider text-rose-400" style="font-size:46px;line-height:1.1">赤红矩阵</h1>
         <p class="mt-1 text-xs text-slate-400">海岛电路塔防 · 多彩道路 · 自动存档</p>
@@ -213,6 +214,7 @@
         <button type="button" data-home="roster" class="btn-tactile rounded-2xl border border-slate-600 bg-slate-800/90 px-5 py-2.5 font-bold text-slate-100">装备</button>
         <button type="button" data-home="abilities" class="btn-tactile rounded-2xl border border-slate-600 bg-slate-800/90 px-5 py-2.5 font-bold text-slate-100">战术能力</button>
         <button type="button" data-home="lab" class="btn-tactile rounded-2xl border border-slate-600 bg-slate-800/90 px-5 py-2.5 font-bold text-slate-100">实验室升级</button>
+        <button type="button" data-home="skills" class="btn-tactile rounded-2xl border border-slate-600 bg-slate-800/90 px-5 py-2.5 font-bold text-slate-100">技能树</button>
       </div>
       <button type="button" id="btn-home-start" class="btn-tactile rounded-2xl bg-gradient-to-r from-rose-500 to-amber-500 font-black text-slate-950 shadow-lg" style="min-width:260px;padding:18px 40px;font-size:24px">开始</button>
       <div class="flex flex-wrap items-center justify-center gap-2.5">
@@ -229,6 +231,8 @@
         <button type="button" id="set-landscape" class="btn-tactile rounded-xl border border-sky-400/60 bg-sky-500/20 px-3 py-2 font-bold text-sky-300">切换横屏</button>
         <button type="button" id="set-export" class="btn-tactile rounded-xl border border-slate-600 bg-slate-800/80 px-3 py-2 font-bold text-slate-200">导出存档</button>
         <button type="button" id="set-import" class="btn-tactile rounded-xl border border-slate-600 bg-slate-800/80 px-3 py-2 font-bold text-slate-200">导入存档</button>
+        <button type="button" id="set-quality" class="btn-tactile rounded-xl border border-emerald-400/60 bg-emerald-500/15 px-3 py-2 font-bold text-emerald-200">画质：高</button>
+        <p class="text-xs text-slate-400">手机卡顿时，把画质改为"流畅"（会减少水波、星点、草叶和阴影效果）。</p>
         <p class="text-xs text-slate-400">存档只保存在本机。</p>
         <button type="button" id="set-changelog" class="btn-tactile rounded-xl border border-slate-600 bg-slate-800/80 px-3 py-2 font-bold text-slate-200">更新日志</button>
         <button type="button" id="set-close" class="btn-tactile rounded-xl bg-slate-700 px-3 py-2 font-bold text-slate-100">关闭</button>
@@ -284,6 +288,7 @@
           <button type="button" data-tab="roster" class="menu-tab btn-tactile rounded-xl bg-slate-800/80 border border-slate-700 px-3 py-1 text-xs font-bold text-slate-300">出战单位</button>
           <button type="button" data-tab="abilities" class="menu-tab btn-tactile rounded-xl bg-slate-800/80 border border-slate-700 px-3 py-1 text-xs font-bold text-slate-300">战术能力</button>
           <button type="button" data-tab="shop" class="menu-tab btn-tactile rounded-xl bg-slate-800/80 border border-slate-700 px-3 py-1 text-xs font-bold text-slate-300">矩晶商店</button>
+          <button type="button" data-tab="skills" class="menu-tab btn-tactile rounded-xl bg-slate-800/80 border border-slate-700 px-3 py-1 text-xs font-bold text-slate-300">技能树</button>
           <button type="button" data-tab="lab" class="menu-tab btn-tactile rounded-xl bg-slate-800/80 border border-slate-700 px-3 py-1 text-xs font-bold text-slate-300">实验室升级</button>
         </div>
 
@@ -486,14 +491,251 @@
           crystal: Number.isFinite(d.crystal) ? Math.max(0, Math.floor(d.crystal)) : 120,
           unlocked, selectedRoster: roster, lab,
           abilities: abilities.length ? abilities : ['emp', 'strike'],
+          speedMax: Number.isInteger(d.speedMax) ? Math.min(10, Math.max(2, d.speedMax)) : 2,
+          level: Number.isInteger(d.level) ? Math.min(MAX_LEVEL, Math.max(1, d.level)) : 1,
+          xp: Number.isFinite(d.xp) ? Math.max(0, Math.floor(d.xp)) : 0,
+          skills: normalizeSkills(d.skills),
           version: SAVE_VERSION
         });
       }
 
+      // ===== 第 5 步（批次 1）：速度通行证 + 商店分页 =====
+      // 速度通行证：用矩晶购买，必须按顺序（先 3X，再 4X……），最多到 10X。1X、2X 免费。
+      const SPEED_PASS_PRICE = { 3: 200, 4: 400, 5: 700, 6: 1000, 7: 1400, 8: 1900, 9: 2500, 10: 3200 };
+      let shopSub = 'units'; // 商店分页：'units' 单位商店 / 'pass' 速度通行证（只影响界面，不存档）
+      function renderPassRows(gridEl) {
+        const cur = saveData.speedMax || 2;
+        for (let x = 3; x <= 10; x++) {
+          const price = passPriceOf(x);
+          const owned = x <= cur, next = x === cur + 1;
+          const row = document.createElement('div');
+          row.className = 'flex items-center justify-between rounded-2xl border border-slate-700 bg-slate-900/80 p-3';
+          row.innerHTML = `<div><div class="text-sm font-bold text-cyan-300">${x}X 速度</div><div class="text-xs text-slate-400">${owned ? '已解锁' : next ? '下一个可购买' : '需先购买 ' + (x - 1) + 'X'}</div></div>`;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.disabled = !next;
+          btn.className = `btn-tactile whitespace-nowrap rounded-xl px-3.5 py-1.5 text-xs font-bold ${owned ? 'bg-emerald-500/20 text-emerald-300' : next ? 'bg-cyan-400 text-slate-950' : 'bg-slate-700 text-slate-400'}`;
+          btn.textContent = owned ? '已解锁' : next ? `${price} 矩晶` : '未解锁';
+          btn.addEventListener('click', () => {
+            if (!next) return;
+            const price2 = passPriceOf(x);
+            if (saveData.crystal < price2) { showToast('矩晶不足'); playUiClick(240); return; }
+            saveData.crystal -= price2;
+            saveData.speedMax = x;
+            persistSave();
+            playUpgradeChord();
+            syncUI();
+            renderMenuTabs();
+          });
+          row.appendChild(btn);
+          gridEl.appendChild(row);
+        }
+      }
+
+      // ===== 第 5 步（批次 2）：玩家等级、经验、技能 =====
+      // 每升一级所需经验固定不变；每次结算后自动存档。
+      const XP_PER_LEVEL = 300, MAX_LEVEL = 30;
+      const SKILLS = {
+        gold:    { name: '初始金币', desc: '每级开局金币 +30', max: 3 },
+        crystal: { name: '矩晶收益', desc: '每级矩晶收益 +10%', max: 3 },
+        upgrade: { name: '升级折扣', desc: '每级炮塔升级费用 -5%', max: 3 },
+        damage:  { name: '全塔伤害', desc: '每级所有炮塔伤害 +4%', max: 3 },
+        core:    { name: '核心耐久', desc: '每级核心生命 +1', max: 3 },
+        pass:    { name: '通行证折扣', desc: '每级速度通行证价格 -5%', max: 3 },
+        atkspeed: { name: '攻击速度', desc: '每级炮塔射速 +5%', max: 3 },
+        range:    { name: '射程', desc: '每级炮塔射程 +4%', max: 3 },
+        leak:     { name: '漏怪减伤', desc: '每级 15% 几率漏怪时不扣核心生命', max: 3 },
+        sell:     { name: '卖出返还', desc: '每级卖出炮塔返还 +10%', max: 3 },
+        killcrys: { name: '首领矩晶', desc: '每级击杀首领额外 +10 矩晶', max: 3 },
+        cooldown: { name: '战术冷却', desc: '每级战术能力冷却 -8%', max: 3 }
+      };
+      function normalizeSkills(raw) {
+        const out = {};
+        for (const [k, def] of Object.entries(SKILLS)) { const v = raw && Number.isInteger(raw[k]) ? raw[k] : 0; out[k] = Math.min(def.max, Math.max(0, v)); }
+        return out;
+      }
+      function skillLv(key) { return (saveData && saveData.skills && saveData.skills[key]) || 0; }
+      function skillPointsLeft() {
+        const total = Math.max(0, (saveData.level || 1) - 1);
+        const spent = Object.keys(SKILLS).reduce((s, k) => s + skillLv(k), 0);
+        return total - spent;
+      }
+      function crystalGain(n) { return Math.round(n * (1 + 0.10 * skillLv('crystal'))); }
+      function sellRefund(base, level) { return Math.round(base * 0.65 * level * (1 + 0.10 * skillLv('sell'))); }
+      function upgradeCost(base, level) { return Math.round(base * (0.75 + level * 0.45) * (1 - 0.05 * skillLv('upgrade'))); }
+      function passPriceOf(x) { return Math.round(SPEED_PASS_PRICE[x] * (1 - 0.05 * skillLv('pass'))); }
+      function addXp(n) {
+        if (!(n > 0)) return { gained: 0, levels: 0 };
+        let lv = saveData.level || 1, xp = (saveData.xp || 0) + n, ups = 0;
+        while (lv < MAX_LEVEL && xp >= XP_PER_LEVEL) { xp -= XP_PER_LEVEL; lv++; ups++; }
+        if (lv >= MAX_LEVEL) xp = 0;
+        saveData.level = lv; saveData.xp = xp;
+        return { gained: n, levels: ups };
+      }
+      function refreshLevelBadge() {
+        const el = document.getElementById('home-level'); if (!el) return;
+        const lv = saveData.level || 1, xp = saveData.xp || 0, maxed = lv >= MAX_LEVEL;
+        const pct = maxed ? 100 : Math.round(xp / XP_PER_LEVEL * 100), circ = 2 * Math.PI * 21;
+        el.style.background = 'linear-gradient(135deg, rgba(15,23,42,.96), rgba(49,46,129,.85))';
+        el.style.border = '1px solid rgba(251,191,36,.55)';
+        el.style.boxShadow = '0 0 18px rgba(251,191,36,.25)';
+        el.innerHTML = `<div style="display:flex;align-items:center;gap:12px">
+          <div style="position:relative;width:56px;height:56px;flex:none">
+            <svg viewBox="0 0 56 56" width="56" height="56" style="transform:rotate(-90deg);display:block">
+              <defs><linearGradient id="lvGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fde047"/><stop offset="1" stop-color="#f472b6"/></linearGradient></defs>
+              <circle cx="28" cy="28" r="21" fill="rgba(2,6,23,.6)" stroke="#334155" stroke-width="5"/>
+              <circle cx="28" cy="28" r="21" fill="none" stroke="url(#lvGrad)" stroke-width="5" stroke-linecap="round" stroke-dasharray="${(circ * pct / 100).toFixed(1)} ${circ.toFixed(1)}"/>
+            </svg>
+            <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:18px;color:#fde68a;text-shadow:0 0 10px rgba(253,224,71,.7)">${lv}</div>
+          </div>
+          <div>
+            <div style="font-size:10px;letter-spacing:.3em;font-weight:800;color:#fcd34d">LEVEL${maxed ? ' · MAX' : ''}</div>
+            <div style="margin-top:5px;width:132px;height:7px;border-radius:99px;background:#1e293b;overflow:hidden"><div style="height:100%;width:${pct}%;border-radius:99px;background:linear-gradient(90deg,#fde047,#f472b6);box-shadow:0 0 10px rgba(244,114,182,.6)"></div></div>
+            <div style="margin-top:4px;font-size:11px;color:#94a3b8">${maxed ? '已满级' : `${xp} / ${XP_PER_LEVEL} 经验`}</div>
+          </div>
+        </div>`;
+      }
+      // ===== 技能树：可以拖动平移视角。内圈六个技能像叶子一样散开，外圈六个位于它们之间 =====
+      let selectedSkill = null, treePan = { x: 0, y: 0 }, treeDragMoved = false;
+      const TREE_POS = {};
+      (function layoutTree() {
+        Object.keys(SKILLS).forEach((k, i) => {
+          if (i < 6) { const a = -90 + i * 60; TREE_POS[k] = { x: 130 * Math.cos(a * Math.PI / 180), y: 130 * Math.sin(a * Math.PI / 180) }; }
+          else { const a = -60 + (i - 6) * 60; TREE_POS[k] = { x: 262 * Math.cos(a * Math.PI / 180), y: 262 * Math.sin(a * Math.PI / 180) }; }
+        });
+      })();
+      const TREE_PAN_LIMIT = 190;
+      let treeScale = 1;
+      function ensureSkillCss() {
+        if (document.getElementById('skilltree-css')) return;
+        const st = document.createElement('style'); st.id = 'skilltree-css';
+        st.textContent = `
+          @keyframes stFly { from { opacity: 0; transform: translate(var(--fx), var(--fy)) scale(.25); } to { opacity: 1; transform: none; } }
+          @keyframes stGrow { from { stroke-dashoffset: 320; } to { stroke-dashoffset: 0; } }
+          @keyframes stPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(34,211,238,.55); } 50% { box-shadow: 0 0 0 9px rgba(34,211,238,0); } }
+          @keyframes stRoot { 0%, 100% { box-shadow: 0 0 22px rgba(251,191,36,.45); } 50% { box-shadow: 0 0 38px rgba(251,191,36,.8); } }
+        `;
+        document.head.appendChild(st);
+      }
+      // 通用的平移和缩放：鼠标拖动、滚轮缩放、两个手指拖动和捏合缩放。拖动超过 6 像素才算拖动（el._moved）
+      function attachPanZoom(el, o) {
+        const pts = new Map(); let start = null, pinchD = 0, pinchMid = null;
+        const local = e => o.getPt(e.clientX, e.clientY);
+        const apply = () => o.set(o.clamp(o.get()));
+        el.addEventListener('pointerdown', e => {
+          pts.set(e.pointerId, local(e));
+          if (pts.size === 1) { start = { p: local(e), cam: Object.assign({}, o.get()) }; el._moved = false; }
+          if (pts.size === 2) {
+            const [a, b] = [...pts.values()];
+            pinchD = Math.hypot(a.x - b.x, a.y - b.y); pinchMid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+            el._moved = true; try { el.setPointerCapture(e.pointerId); } catch (_) {}
+          }
+        });
+        el.addEventListener('pointermove', e => {
+          if (!pts.has(e.pointerId)) return;
+          pts.set(e.pointerId, local(e));
+          if (pts.size >= 2) {
+            const [a, b] = [...pts.values()];
+            const d = Math.hypot(a.x - b.x, a.y - b.y), mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+            const cam = o.get(); if (pinchD > 0) {
+              const nz = cam.z * (d / pinchD);
+              const nx = mid.x - (pinchMid.x - cam.x) * (nz / cam.z), ny = mid.y - (pinchMid.y - cam.y) * (nz / cam.z);
+              o.set(o.clamp({ x: nx, y: ny, z: nz }));
+            }
+            pinchD = d; pinchMid = mid; el._moved = true; return;
+          }
+          if (!start) return;
+          const p = local(e), dx = p.x - start.p.x, dy = p.y - start.p.y;
+          if (!el._moved && Math.hypot(dx, dy) > 6) { el._moved = true; try { el.setPointerCapture(e.pointerId); } catch (_) {} el.style.cursor = 'grabbing'; }
+          if (el._moved) o.set(o.clamp({ x: start.cam.x + dx, y: start.cam.y + dy, z: start.cam.z }));
+        });
+        const up = e => {
+          pts.delete(e.pointerId); pinchD = 0;
+          if (pts.size === 0) { start = null; el.style.cursor = 'grab'; }
+          else { start = { p: [...pts.values()][0], cam: Object.assign({}, o.get()) }; }
+        };
+        el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+        el.addEventListener('wheel', e => {
+          e.preventDefault();
+          const p = local(e), cam = o.get();
+          const nz = cam.z * Math.exp(-e.deltaY * 0.0015);
+          const nx = p.x - (p.x - cam.x) * (nz / cam.z), ny = p.y - (p.y - cam.y) * (nz / cam.z);
+          o.set(o.clamp({ x: nx, y: ny, z: nz }));
+        }, { passive: false });
+        apply();
+      }
+      function renderSkillRows(wrap) {
+        ensureSkillCss();
+        const keys = Object.keys(SKILLS);
+        if (!selectedSkill || !SKILLS[selectedSkill]) selectedSkill = keys[0];
+        const fresh = !wrap.querySelector('.st-node'); // 从别的页签进来时才播放散开动画
+        if (fresh) treeScale = Math.min(1.0, Math.max(0.75, (Math.min(wrap.clientWidth || 340, 560) - 16) / 340));
+        const left = skillPointsLeft();
+        const NS = 92, r1 = keys.slice(0, 6), r2 = keys.slice(6);
+        const P = k => TREE_POS[k];
+        let world = `<div class="st-world" style="position:absolute;left:50%;top:50%;width:0;height:0;transform:translate(${treePan.x}px, ${treePan.y}px) scale(${treeScale})">`;
+        world += `<svg style="position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none">`;
+        const line = (a, b, w, col, delay) => { const d = fresh ? `animation:stGrow .7s ease-out ${delay}ms both;` : 'stroke-dashoffset:0;'; return `<line x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}" stroke="${col}" stroke-width="${w}" stroke-dasharray="320" style="${d}"/>`; };
+        r1.forEach((k, i) => { world += line({ x: 0, y: 0 }, P(k), 2, 'rgba(34,211,238,.5)', i * 70 + 150); });
+        r2.forEach((k, j) => { [r1[j], r1[(j + 1) % 6]].forEach(pk => { world += line(P(pk), P(k), 1.5, 'rgba(34,211,238,.28)', 500 + j * 70); }); });
+        world += `</svg>`;
+        world += `<div style="position:absolute;left:-52px;top:-52px;width:104px;height:104px;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(circle at 35% 30%,#fef3c7,#f59e0b 55%,#92400e);color:#1c1917;animation:stRoot 2.4s ease-in-out infinite;border:2px solid rgba(254,240,138,.9)">
+          <div style="font-size:12px;font-weight:800">技能点</div>
+          <div style="font-size:34px;font-weight:900;line-height:1">${left}</div></div>`;
+        keys.forEach((k, idx) => {
+          const p = P(k), def = SKILLS[k], lv = skillLv(k), maxed = lv >= def.max, avail = !maxed && left > 0;
+          const c1 = maxed ? '#34d399' : avail ? '#22d3ee' : '#475569', c2 = maxed ? '#065f46' : avail ? '#0e7490' : '#1e293b';
+          const rot = idx < 6 ? (-90 + idx * 60) + 45 : (-60 + (idx - 6) * 60) + 45;
+          const sel = k === selectedSkill;
+          const pulse = avail ? 'animation:stPulse 1.8s ease-in-out infinite;' : '';
+          const enter = fresh ? `animation:stFly .55s cubic-bezier(.2,.9,.3,1.15) ${idx * 60}ms both;` : '';
+          world += `<div class="st-node" data-skill="${k}" style="position:absolute;left:${(p.x - NS / 2).toFixed(1)}px;top:${(p.y - NS / 2).toFixed(1)}px;width:${NS}px;height:${NS}px;cursor:pointer;--fx:${(-p.x).toFixed(1)}px;--fy:${(-p.y).toFixed(1)}px;${enter}${sel ? 'filter:drop-shadow(0 0 10px rgba(255,255,255,.75));' : ''}">
+            <div style="position:absolute;inset:0;border-radius:60% 0 60% 0;transform:rotate(${rot}deg);background:linear-gradient(135deg,${c1},${c2});border:2px solid ${sel ? '#fff' : 'rgba(255,255,255,.35)'};${pulse}"></div>
+            <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;text-align:center">
+              <div style="font-size:12px;font-weight:800;color:#f8fafc;text-shadow:0 1px 3px rgba(0,0,0,.6);line-height:1.1">${def.name}</div>
+              <div style="margin-top:4px;font-size:10px;letter-spacing:1px;color:#fde68a">${'●'.repeat(lv)}${'○'.repeat(def.max - lv)}</div>
+            </div></div>`;
+        });
+        world += `</div>`;
+        const def = SKILLS[selectedSkill], lv = skillLv(selectedSkill), maxed = lv >= def.max, canBuy = !maxed && left > 0;
+        const html = `<div style="display:flex;flex-direction:column;align-items:center">
+          <div class="st-view" style="position:relative;width:100%;max-width:560px;height:430px;overflow:hidden;border-radius:24px;touch-action:none;cursor:grab;user-select:none;background:radial-gradient(circle at 50% 50%,rgba(30,41,59,.55),rgba(2,6,23,.2) 70%);border:1px solid rgba(71,85,105,.5)">${world}</div>
+          <div style="margin-top:6px;font-size:11px;color:#64748b">拖动可以移动视角</div>
+          <div style="margin-top:8px;width:100%;max-width:340px;border-radius:18px;border:1px solid rgba(71,85,105,.8);background:rgba(15,23,42,.85);padding:12px;text-align:center">
+            <div style="font-size:16px;font-weight:900;color:#6ee7b7">${def.name} <span style="font-size:13px;color:#94a3b8">${lv}/${def.max}</span></div>
+            <div style="margin-top:4px;font-size:12px;color:#94a3b8">${def.desc}</div>
+            <button id="st-buy" type="button" class="btn-tactile" ${canBuy ? '' : 'disabled'} style="margin-top:10px;border-radius:12px;padding:7px 18px;font-size:13px;font-weight:800;border:0;${canBuy ? 'background:#22d3ee;color:#0f172a;' : maxed ? 'background:rgba(16,185,129,.2);color:#6ee7b7;' : 'background:#334155;color:#94a3b8;'}">${maxed ? '已满级' : left > 0 ? '升级 · 1 点' : '没有技能点'}</button>
+          </div></div>`;
+        wrap.innerHTML = html;
+        const view = wrap.querySelector('.st-view'), worldEl = wrap.querySelector('.st-world');
+        attachPanZoom(view, {
+          getPt: (cx, cy) => { const r = view.getBoundingClientRect(); return { x: cx - r.left - r.width / 2, y: cy - r.top - r.height / 2 }; },
+          get: () => ({ x: treePan.x, y: treePan.y, z: treeScale }),
+          set: v => { treePan.x = v.x; treePan.y = v.y; treeScale = v.z; worldEl.style.transform = `translate(${treePan.x}px, ${treePan.y}px) scale(${treeScale})`; },
+          clamp: v => { const z = Math.max(0.6, Math.min(2.4, v.z)), L = TREE_PAN_LIMIT * z; return { x: Math.max(-L, Math.min(L, v.x)), y: Math.max(-L, Math.min(L, v.y)), z }; }
+        });
+        wrap.querySelectorAll('.st-node').forEach(el => el.addEventListener('click', () => { if (view._moved) return; selectedSkill = el.dataset.skill; playUiClick(440); renderSkillRows(wrap); }));
+        const buy = wrap.querySelector('#st-buy');
+        if (buy) buy.addEventListener('click', () => {
+          if (skillPointsLeft() <= 0 || skillLv(selectedSkill) >= SKILLS[selectedSkill].max) return;
+          saveData.skills = Object.assign({}, saveData.skills || {});
+          saveData.skills[selectedSkill] = skillLv(selectedSkill) + 1;
+          persistSave(); playUpgradeChord(); renderSkillRows(wrap);
+        });
+      }
+
       const saveData = loadSave();
+      // 存档写入失败时（浏览器禁止存储、空间已满等）提示一次，避免玩家以为进度已经保存
+      let storageWarned = false;
+      function warnStorageFailed(e) {
+        if (storageWarned) return;
+        storageWarned = true;
+        console.warn('存档保存失败', e);
+        showToast('存档保存失败：请检查浏览器是否允许本站存储数据，或导出存档备份');
+      }
       function persistSave() {
         if (window.__importing) return;
-        try { const js = JSON.stringify(saveData); localStorage.setItem(STORAGE_KEY, js); localStorage.setItem(BACKUP_KEY, js); } catch (_) {}
+        try { const js = JSON.stringify(saveData); localStorage.setItem(STORAGE_KEY, js); localStorage.setItem(BACKUP_KEY, js); } catch (e) { warnStorageFailed(e); }
       }
 
       function saveCurrentRun() {
@@ -512,7 +754,7 @@
             towers: state.towers.map(t => ({ type: t.type, c: t.c, r: t.r, level: t.level }))
           };
           localStorage.setItem(RUN_SAVE_KEY, JSON.stringify(payload));
-        } catch (_) {}
+        } catch (e) { warnStorageFailed(e); }
       }
 
       function loadSavedRun() {
@@ -600,7 +842,7 @@
       // ==================== 画布与状态 ====================
       const rotateRoot = document.getElementById('rotate-root');
       const canvas = document.getElementById('game-canvas');
-      const ctx = canvas.getContext('2d');
+      let ctx = canvas.getContext('2d');
 
       const state = {
         mode: 'menu',
@@ -682,6 +924,7 @@
           t.x = p.x;
           t.y = p.y;
         }
+        cam = clampCamObj(cam);
       }
 
       // 所有"像素距离/速度"都乘这个系数，让它们跟着格子大小一起缩放（基准格子 56px）
@@ -907,11 +1150,11 @@
       function getTowerStats(type, level = 1) {
         const def = TOWERS[type] || TOWERS.pulse;
         const labLv = saveData.lab[type] || 0;
-        const lvMult = 1 + (level - 1) * 0.36 + labLv * 0.14;
+        const lvMult = (1 + (level - 1) * 0.36 + labLv * 0.14) * (1 + 0.04 * skillLv('damage'));
         return {
           dmg: Math.round(def.dmg * lvMult),
-          range: (def.range + (level - 1) * 10) * pxScale(),
-          rate: Math.max(0.2, def.rate * Math.pow(0.92, level - 1))
+          range: (def.range + (level - 1) * 10) * (1 + 0.04 * skillLv('range')) * pxScale(),
+          rate: Math.max(0.2, def.rate * Math.pow(0.92, level - 1) * (1 - 0.05 * skillLv('atkspeed')))
         };
       }
 
@@ -954,6 +1197,13 @@
         title.textContent = isWin ? '防线守卫成功' : '核心失守';
         title.className = isWin ? 'text-2xl font-black text-emerald-300' : 'text-2xl font-black text-rose-400';
         document.getElementById('result-sub').textContent = isWin ? `恭喜守住全部波次！ ${'★'.repeat(state.hp >= 15 ? 3 : state.hp >= 8 ? 2 : 1)}${'☆'.repeat(state.hp >= 15 ? 0 : state.hp >= 8 ? 1 : 2)}` : '防线被突破，调整阵容再战！';
+        const xpGain = isWin ? (state.nightmare ? 300 : 200) : (state.endless ? state.wave * 15 : 0);
+        const xpRes = addXp(xpGain);
+        persistSave(); refreshLevelBadge();
+        if (xpGain > 0) {
+          document.getElementById('result-sub').textContent += `  · 经验 +${xpGain}`;
+          showToast(xpRes.levels ? `升级了！现在是 Lv.${saveData.level}，获得 1 个技能点` : `获得 ${xpGain} 经验`);
+        }
         document.getElementById('res-crystal').textContent = `+${state.earnedCrystal}`;
         document.getElementById('res-time').textContent = formatTime(state.runTime);
         document.getElementById('res-wave').textContent = waveText();
@@ -980,8 +1230,8 @@
         const diff = DIFFICULTIES[state.difficulty] || DIFFICULTIES.normal;
         state.mode = 'play';
         state.wave = resumeData ? resumeData.wave : 1;
-        state.gold = resumeData ? resumeData.gold : diff.goldStart;
-        state.hp = resumeData ? resumeData.hp : 20;
+        state.gold = resumeData ? resumeData.gold : diff.goldStart + 30 * skillLv('gold');
+        state.hp = resumeData ? resumeData.hp : 20 + skillLv('core');
         state.runTime = resumeData ? (resumeData.runTime || 0) : 0;
         state.earnedCrystal = resumeData ? (resumeData.earnedCrystal || 0) : 0;
         state.autoUpgrade = resumeData ? Boolean(resumeData.autoUpgrade) : false;
@@ -1108,7 +1358,7 @@
         const selTower = state.towers.find(t => t.id === state.selectedPlacedId);
         if (selTower && state.mode === 'play') {
           const def = TOWERS[selTower.type];
-          const upCost = Math.round(def.cost * (0.75 + selTower.level * 0.45));
+          const upCost = upgradeCost(def.cost, selTower.level);
           document.getElementById('ctx-info').textContent = `${def.name} Lv.${selTower.level}`;
           document.getElementById('btn-upgrade').textContent = `升级 $${upCost}`;
           ctxBar.classList.remove('hidden');
@@ -1131,7 +1381,7 @@
         listEl.innerHTML = '';
         state.towers.forEach(t => {
           const def = TOWERS[t.type];
-          const cost = Math.round(def.cost * (0.75 + t.level * 0.45));
+          const cost = upgradeCost(def.cost, t.level);
           const row = document.createElement('div');
           row.className = 'flex items-center justify-between gap-2 rounded-2xl border border-slate-700/80 bg-slate-900/80 p-2.5';
           row.innerHTML = `<div class="flex items-center gap-2"><span class="h-3 w-3 rounded-full" style="background:${def.color}"></span><div><div class="font-bold text-slate-100">${def.name} Lv.${t.level}</div><div class="text-[11px] text-slate-400">位置 (${t.c + 1},${t.r + 1})</div></div></div>`;
@@ -1158,7 +1408,7 @@
           sellBtn.addEventListener('click', () => {
             const idx = state.towers.indexOf(t);
             if (idx !== -1) {
-              state.gold += Math.round(def.cost * 0.65 * t.level);
+              state.gold += sellRefund(def.cost, t.level);
               state.towers.splice(idx, 1);
               if (state.selectedPlacedId === t.id) state.selectedPlacedId = null;
               saveCurrentRun();
@@ -1178,7 +1428,7 @@
         let upgraded = 0;
         const sorted = [...state.towers].sort((a, b) => a.level - b.level);
         for (const t of sorted) {
-          const cost = Math.round(TOWERS[t.type].cost * (0.75 + t.level * 0.45));
+          const cost = upgradeCost(TOWERS[t.type].cost, t.level);
           if (state.gold >= cost) {
             state.gold -= cost;
             t.level += 1;
@@ -1369,9 +1619,11 @@
             gridEl.appendChild(card);
           });
         } else if (state.menuTab === 'shop') {
-          wrap.innerHTML = '<div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2"></div>';
-          const gridEl = wrap.firstElementChild;
-          Object.entries(TOWERS).filter(([, d]) => d.elite).forEach(([key, def]) => {
+          const subBtn = (k, label) => `<button type="button" data-shop-sub="${k}" class="btn-tactile flex-1 rounded-xl px-3 py-2 text-sm font-black ${shopSub === k ? 'border border-cyan-400/70 bg-cyan-500/25 text-cyan-200' : 'border border-slate-700 bg-slate-900/80 text-slate-300'}">${label}</button>`;
+          wrap.innerHTML = `<div class="mb-2.5 flex gap-2">${subBtn('units', '单位商店')}${subBtn('pass', '速度通行证')}</div><div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2"></div>`;
+          wrap.querySelectorAll('[data-shop-sub]').forEach(b => b.addEventListener('click', () => { shopSub = b.dataset.shopSub; playUiClick(440); renderMenuTabs(); }));
+          const gridEl = wrap.lastElementChild;
+          if (shopSub === 'pass') renderPassRows(gridEl); else Object.entries(TOWERS).filter(([, d]) => d.elite).forEach(([key, def]) => {
             const owned = saveData.unlocked.includes(key);
             const price = def.price || 100;
             const row = document.createElement('div');
@@ -1396,6 +1648,8 @@
             row.appendChild(btn);
             gridEl.appendChild(row);
           });
+        } else if (state.menuTab === 'skills') {
+          renderSkillRows(wrap);
         } else {
           wrap.innerHTML = '<div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2"></div>';
           const gridEl = wrap.firstElementChild;
@@ -1454,10 +1708,12 @@
         if (e.hp <= 0 && !e.dead) {
           e.dead = true;
           state.gold += e.reward;
+          if (e.kind === 'boss' && skillLv('killcrys')) { const kb = 10 * skillLv('killcrys'); saveData.crystal += kb; state.earnedCrystal += kb; }
           state.texts.push({ x: e.x, y: e.y - 24, text: `+${e.reward}`, color: '#fbbf24', life: 0.65 });
           if (e.kind === 'boss') {
-            saveData.crystal += 25;
-            state.earnedCrystal += 25;
+            const cg25 = crystalGain(25);
+            saveData.crystal += cg25;
+            state.earnedCrystal += cg25;
             persistSave();
             state.shake = 12;
           }
@@ -1467,7 +1723,7 @@
           sfx('coin');
           state.sparks.push({ x: e.x, y: e.y, vx: 0, vy: -34, color: '#e0f2fe', life: 0.9, maxLife: 0.9, size: 3 });
           if (e.kind === 'splitter') {
-            const dfm = DIFFICULTIES[state.difficulty] || DIFFICULTIES.normal, bh = (30 + state.wave * 6) * dfm.hpMult;
+            const dfm = DIFFICULTIES[state.difficulty] || DIFFICULTIES.normal, bh = (30 + (state.endless ? 1 : state.wave) * 6) * dfm.hpMult + (state.endless ? (state.wave - 1) * 10 : 0);
             for (let m = 0; m < 2; m++) state.enemies.push({ id: state.nextId++, kind: 'mini', pathIdx: e.pathIdx, x: e.x + (m ? 7 : -7), y: e.y, hp: bh, maxHp: bh, speed: 84, reward: Math.round(5 * dfm.rewardMult), color: '#f9a8d4', slowTimer: 0, dead: false, shield: 0, maxShield: 0 });
             spawnSparks(e.x, e.y, '#f472b6', 14, 130); sfx('split');
           }
@@ -1533,7 +1789,7 @@
           sfx('supply');
           showToast('获得 +90 资金');
         }
-        state.abilityCd[key] = ab.cd;
+        state.abilityCd[key] = ab.cd * (1 - 0.08 * skillLv('cooldown'));
         syncUI();
       }
 
@@ -1583,30 +1839,30 @@
 
         const diff = DIFFICULTIES[state.difficulty] || DIFFICULTIES.normal;
         const path = MAPS[state.mapIndex].path;
-        // 无尽模式：每波敌人血量 +12%，移速 +1%（最多 +35%），只在无尽模式生效
-        const endlessHpMult = (state.endless ? 1 + (state.wave - 1) * 0.12 : 1) * (state.nightmare ? 1.3 : 1);
+        // 无尽模式：每过一波，所有怪物血量 +10（加在最后，不乘倍数）；基础血量按第 1 波算；移速 +1%（最多 +35%）
         const endlessSpdMult = state.endless ? Math.min(1.35, 1 + (state.wave - 1) * 0.01) : 1;
         if (state.spawnQueue.length > 0) {
           state.spawnTimer -= simDt;
           if (state.spawnTimer <= 0) {
             const kind = state.spawnQueue.shift();
             const start = cellToWorld(path[0][0], path[0][1]);
+            const hw = state.endless ? 1 : state.wave;
             const hpBase = (
-              kind === 'boss' ? 420 + state.wave * 110 :
-              kind === 'juggernaut' ? 240 + state.wave * 55 :
-              kind === 'armor' ? 115 + state.wave * 24 :
-              kind === 'drone' ? 48 + state.wave * 10 :
-              kind === 'swift' ? 42 + state.wave * 9 :
-              kind === 'shielder' ? 80 + state.wave * 16 :
-              kind === 'medic' ? 70 + state.wave * 13 :
-              kind === 'splitter' ? 96 + state.wave * 20 :
-              kind === 'phantom' ? 52 + state.wave * 11 :
-              kind === 'berserker' ? 110 + state.wave * 22 :
-              kind === 'hound' ? 36 + state.wave * 9 :
-              kind === 'titan' ? 320 + state.wave * 70 :
-              kind === 'swarm' ? 18 + state.wave * 5 :
-              58 + state.wave * 14
-            ) * diff.hpMult * endlessHpMult;
+              kind === 'boss' ? 420 + hw * 110 :
+              kind === 'juggernaut' ? 240 + hw * 55 :
+              kind === 'armor' ? 115 + hw * 24 :
+              kind === 'drone' ? 48 + hw * 10 :
+              kind === 'swift' ? 42 + hw * 9 :
+              kind === 'shielder' ? 80 + hw * 16 :
+              kind === 'medic' ? 70 + hw * 13 :
+              kind === 'splitter' ? 96 + hw * 20 :
+              kind === 'phantom' ? 52 + hw * 11 :
+              kind === 'berserker' ? 110 + hw * 22 :
+              kind === 'hound' ? 36 + hw * 9 :
+              kind === 'titan' ? 320 + hw * 70 :
+              kind === 'swarm' ? 18 + hw * 5 :
+              58 + hw * 14
+            ) * diff.hpMult * (state.nightmare ? 1.3 : 1) + (state.endless ? (state.wave - 1) * 10 : 0);
             const speedMap = { boss: 32, juggernaut: 38, armor: 46, drone: 82, swift: 96, grunt: 64, shielder: 52, medic: 58, splitter: 56, phantom: 88, berserker: 60, hound: 124, titan: 24, swarm: 112 };
             const rewardMap = { boss: 65, juggernaut: 38, armor: 22, drone: 16, swift: 15, grunt: 12, shielder: 24, medic: 26, splitter: 22, phantom: 20, berserker: 30, hound: 14, titan: 48, swarm: 7 };
             const colorMap = { boss: '#f43f5e', juggernaut: '#a855f7', armor: '#fbbf24', drone: '#2dd4bf', swift: '#34d399', grunt: '#38bdf8', shielder: '#60a5fa', medic: '#4ade80', splitter: '#f472b6', phantom: '#a78bfa', berserker: '#fb923c', hound: '#a3e635', titan: '#818cf8', swarm: '#cbd5e1' };
@@ -1648,7 +1904,7 @@
           if (dist <= spd) {
             e.x = target.x; e.y = target.y; e.pathIdx = nextIdx;
             if (nextIdx >= path.length - 1) {
-              state.hp = Math.max(0, state.hp - (e.kind === 'boss' ? 5 : 1));
+              if (!(skillLv('leak') && Math.random() < 0.15 * skillLv('leak'))) state.hp = Math.max(0, state.hp - (e.kind === 'boss' ? 5 : 1));
               state.enemies.splice(i, 1);
               sfx('leak'); state.hitFlash = 1; state.shake = Math.max(state.shake, 6);
               if (state.hp <= 0) {
@@ -1817,6 +2073,7 @@
                 if (pr.type === 'missile') { spawnSparks(pr.x, pr.y, '#facc15', 26, 230); spawnSparks(pr.x, pr.y, '#f97316', 14, 140); state.shake = Math.max(state.shake, 6); sfx('missilehit'); }
               }
               state.shockwaves.push({ x: pr.x, y: pr.y, r: 2, maxR: 18 * pxScale(), color: pr.color, alpha: 0.55 });
+              spawnSparks(pr.x, pr.y, pr.color, settings.quality === 'low' ? 3 : 7, 120);
               hit = true;
               break;
             }
@@ -1826,7 +2083,7 @@
 
         if (state.autoUpgrade && Math.floor(state.time * 2) !== Math.floor((state.time - dt) * 2)) {
           const cheapest = [...state.towers]
-            .map(t => ({ t, cost: Math.round(TOWERS[t.type].cost * (0.75 + t.level * 0.45)) }))
+            .map(t => ({ t, cost: upgradeCost(TOWERS[t.type].cost, t.level) }))
             .sort((a, b) => a.cost - b.cost)[0];
           if (cheapest && state.gold >= cheapest.cost) {
             state.gold -= cheapest.cost;
@@ -1842,8 +2099,9 @@
           if (state.wave < state.maxWaves) {
             state.wave += 1;
             state.gold += 60 + state.wave * 10;
-            saveData.crystal += 10;
-            state.earnedCrystal += 10;
+            const cg10 = crystalGain(10);
+            saveData.crystal += cg10;
+            state.earnedCrystal += cg10;
             persistSave();
             saveCurrentRun();
             state.spawnQueue = nightmareQueue(buildWaveQueue(state.wave));
@@ -1852,8 +2110,9 @@
             showToast(`第 ${state.wave} 波来袭`);
             sfx('wave');
           } else {
-            saveData.crystal += 40;
-            state.earnedCrystal += 40;
+            const cg40 = crystalGain(40);
+            saveData.crystal += cg40;
+            state.earnedCrystal += cg40;
             persistSave();
             showResultModal(true);
           }
@@ -1924,32 +2183,34 @@
         ctx.restore();
       }
 
-      function drawScene(g, map) {
-        const W = g.viewW, H = g.viewH, T = state.time, s = g.cell;
-        let gr = ctx.createLinearGradient(0, 0, 0, H);
-        gr.addColorStop(0, '#04203d'); gr.addColorStop(0.55, '#08406b'); gr.addColorStop(1, '#0a5a86');
-        ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
-        ctx.lineWidth = 1.5;
-        for (let i = 0; i < 9; i++) {
-          const wy = ((i * 70 + T * 18) % (H + 60)) - 30;
-          ctx.strokeStyle = `rgba(186,230,253,${0.07 + 0.05 * Math.sin(T + i)})`;
-          ctx.beginPath();
-          for (let x = 0; x <= W; x += 24) { const y = wy + Math.sin(x * 0.02 + T * 1.3 + i) * 6; x ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
-          ctx.stroke();
-        }
-        for (let i = 0; i < 26; i++) {
-          ctx.fillStyle = `rgba(255,255,255,${(0.5 + 0.5 * Math.sin(T * 2 + i * 3)) * 0.35})`;
-          ctx.fillRect(hash(i, 1) * W, hash(i, 2) * H, 2, 2);
-        }
+      // 战场摄像机：screen = 地图坐标 * z + (x, y)。z 最小为 1（整屏），最大 2.6
+      let cam = { x: 0, y: 0, z: 1 };
+      function clampCamObj(v) {
+        const W = grid.viewW || 1, H = grid.viewH || 1, z = Math.max(1, Math.min(2.6, v.z));
+        return { z, x: Math.max(W - W * z, Math.min(0, v.x)), y: Math.max(H - H * z, Math.min(0, v.y)) };
+      }
+      // ===== 第 4 步：地图静态层缓存 + 画质设置 =====
+      // 底板、草地、路面底色不会动，只在地图大小、地图、画质改变时画一次，之后每帧直接贴图。
+      const QUALITY_KEY = 'crimson_grid_quality_v1';
+      let settings = { quality: 'high' }; // 'high' 高画质 / 'low' 流畅（省性能）
+      try { const q = JSON.parse(localStorage.getItem(QUALITY_KEY) || 'null'); if (q && q.quality === 'low') settings.quality = 'low'; } catch (_) {}
+      function saveQualitySetting() { try { localStorage.setItem(QUALITY_KEY, JSON.stringify(settings)); } catch (_) {} }
+      let mapCacheA = null, mapCacheB = null, mapCacheKey = '';
+
+      function makeLayer(W, H, dpr) {
+        const cv = document.createElement('canvas');
+        cv.width = Math.max(1, Math.floor(W * dpr)); cv.height = Math.max(1, Math.floor(H * dpr));
+        return cv;
+      }
+      // 底板 + 草地（不含每帧摇摆的草叶）
+      function drawBoardAndGrass(g, map, lo) {
+        const s = g.cell;
         const bx = g.x - 14, by = g.y - 14, bw = g.cols * s + 28, bh = g.rows * s + 28;
         ctx.save();
-        ctx.strokeStyle = `rgba(255,255,255,${0.28 + 0.15 * Math.sin(T * 1.6)})`; ctx.lineWidth = 6;
-        ctx.beginPath(); ctx.roundRect(bx - 5, by - 5, bw + 10, bh + 10, 26); ctx.stroke();
-        ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 24; ctx.shadowOffsetY = 8;
+        if (!lo) { ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 24; ctx.shadowOffsetY = 8; }
         ctx.fillStyle = '#d9c58f'; ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 22); ctx.fill();
         ctx.restore();
         ctx.fillStyle = '#a8955a'; ctx.beginPath(); ctx.roundRect(g.x - 6, g.y - 6, g.cols * s + 12, g.rows * s + 12, 12); ctx.fill();
-
         for (let r = 0; r < g.rows; r++) for (let c = 0; c < g.cols; c++) {
           const x = g.x + c * s, y = g.y + r * s, h = hash(c, r);
           ctx.fillStyle = (c + r) % 2 ? map.grassB : map.grassA;
@@ -1958,6 +2219,72 @@
           sh.addColorStop(0, 'rgba(255,255,255,.10)'); sh.addColorStop(1, 'rgba(0,0,0,.2)');
           ctx.fillStyle = sh; ctx.fillRect(x, y, s + 0.5, s + 0.5);
           if (isPathCell(c, r)) continue;
+          if (h > 0.78) { ctx.fillStyle = ['#fde68a', '#fbcfe8', '#ffffff'][Math.floor(h * 30) % 3]; ctx.beginPath(); ctx.arc(x + s * (0.2 + 0.6 * hash(c, r + 50)), y + s * (0.2 + 0.6 * hash(c + 50, r)), 2.2, 0, TAU); ctx.fill(); }
+          else if (h < 0.09) { const rx = x + s * 0.8, ry = y + s * 0.78; ctx.fillStyle = '#64748b'; ctx.beginPath(); ctx.ellipse(rx, ry, 6, 4, 0, 0, TAU); ctx.fill(); ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.beginPath(); ctx.ellipse(rx - 1.5, ry - 1.5, 3, 1.6, 0, 0, TAU); ctx.fill(); }
+        }
+      }
+      // 路面底色：暗色路床 + 中间一条淡淡的亮线（不含流动虚线）
+      function drawRoadBed(g, map, lo) {
+        const s = g.cell, path = map.path;
+        const trace = () => { ctx.beginPath(); path.forEach(([c, r], i) => { const p = cellToWorld(c, r); i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y); }); };
+        ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        trace(); ctx.strokeStyle = rgba(map.roadColor, 0.3); ctx.lineWidth = s * 0.86;
+        if (!lo) { ctx.shadowColor = map.roadColor; ctx.shadowBlur = 16; }
+        ctx.stroke(); ctx.shadowBlur = 0;
+        trace(); ctx.strokeStyle = '#0b1322'; ctx.lineWidth = s * 0.76; ctx.stroke();
+        trace(); ctx.strokeStyle = '#1f2a3d'; ctx.lineWidth = s * 0.64; ctx.stroke();
+        trace(); ctx.strokeStyle = '#2b3a54'; ctx.lineWidth = s * 0.46; ctx.stroke();
+        trace(); ctx.strokeStyle = 'rgba(186,230,253,0.12)'; ctx.lineWidth = s * 0.12; ctx.stroke();
+        ctx.restore();
+      }
+      function buildMapCache(g, map, dpr, lo) {
+        const W = g.viewW, H = g.viewH;
+        const a = makeLayer(W, H, dpr), b = makeLayer(W, H, dpr);
+        const mainCtx = ctx;
+        try {
+          ctx = a.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); drawBoardAndGrass(g, map, lo);
+          ctx = b.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); drawRoadBed(g, map, lo);
+        } finally { ctx = mainCtx; }
+        mapCacheA = a; mapCacheB = b;
+      }
+
+      function drawScene(g, map) {
+        const W = g.viewW, H = g.viewH, T = state.time, s = g.cell;
+        const lo = settings.quality === 'low';
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const key = [g.x, g.y, s, g.cols, g.rows, state.mapIndex, W, H, dpr, lo ? 'low' : 'high'].join('|');
+        if (key !== mapCacheKey || !mapCacheA) { buildMapCache(g, map, dpr, lo); mapCacheKey = key; }
+
+        // 天空、水波、星点（每帧）
+        let gr = ctx.createLinearGradient(0, 0, 0, H);
+        gr.addColorStop(0, '#04203d'); gr.addColorStop(0.55, '#08406b'); gr.addColorStop(1, '#0a5a86');
+        ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
+        ctx.lineWidth = 1.5;
+        const waveN = lo ? 4 : 9;
+        for (let i = 0; i < waveN; i++) {
+          const wy = ((i * 70 + T * 18) % (H + 60)) - 30;
+          ctx.strokeStyle = `rgba(186,230,253,${0.07 + 0.05 * Math.sin(T + i)})`;
+          ctx.beginPath();
+          for (let x = 0; x <= W; x += 24) { const y = wy + Math.sin(x * 0.02 + T * 1.3 + i) * 6; x ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+          ctx.stroke();
+        }
+        const starN = lo ? 10 : 26;
+        for (let i = 0; i < starN; i++) {
+          ctx.fillStyle = `rgba(255,255,255,${(0.5 + 0.5 * Math.sin(T * 2 + i * 3)) * 0.35})`;
+          ctx.fillRect(hash(i, 1) * W, hash(i, 2) * H, 2, 2);
+        }
+        // 底板外圈的呼吸光边（每帧）
+        const bx = g.x - 14, by = g.y - 14, bw = g.cols * s + 28, bh = g.rows * s + 28;
+        ctx.save();
+        ctx.strokeStyle = `rgba(255,255,255,${0.28 + 0.15 * Math.sin(T * 1.6)})`; ctx.lineWidth = 6;
+        ctx.beginPath(); ctx.roundRect(bx - 5, by - 5, bw + 10, bh + 10, 26); ctx.stroke();
+        ctx.restore();
+        // 底板 + 草地（静态，直接贴图）
+        ctx.drawImage(mapCacheA, 0, 0, W, H);
+        // 草叶摇摆（每帧）
+        for (let r = 0; r < g.rows; r++) for (let c = 0; c < g.cols; c++) {
+          if (isPathCell(c, r)) continue;
+          const x = g.x + c * s, y = g.y + r * s;
           ctx.strokeStyle = 'rgba(255,255,255,.15)'; ctx.lineWidth = 1.2; ctx.beginPath();
           for (let k = 0; k < 3; k++) {
             const px = x + hash(c * 3 + k, r) * s, py = y + s * 0.3 + hash(c, r * 3 + k + 9) * s * 0.65;
@@ -1965,19 +2292,15 @@
             ctx.moveTo(px, py); ctx.lineTo(px - 2 + sw, py - 6); ctx.moveTo(px, py); ctx.lineTo(px + 2 + sw, py - 5);
           }
           ctx.stroke();
-          if (h > 0.78) { ctx.fillStyle = ['#fde68a', '#fbcfe8', '#ffffff'][Math.floor(h * 30) % 3]; ctx.beginPath(); ctx.arc(x + s * (0.2 + 0.6 * hash(c, r + 50)), y + s * (0.2 + 0.6 * hash(c + 50, r)), 2.2, 0, TAU); ctx.fill(); }
-          else if (h < 0.09) { const rx = x + s * 0.8, ry = y + s * 0.78; ctx.fillStyle = '#64748b'; ctx.beginPath(); ctx.ellipse(rx, ry, 6, 4, 0, 0, TAU); ctx.fill(); ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.beginPath(); ctx.ellipse(rx - 1.5, ry - 1.5, 3, 1.6, 0, 0, TAU); ctx.fill(); }
         }
-
         drawMapTheme(g, map);
+        // 路面底色（静态，直接贴图）
+        ctx.drawImage(mapCacheB, 0, 0, W, H);
+        // 路面流动虚线（每帧）
         const path = map.path;
-        const trace = () => { ctx.beginPath(); path.forEach(([c, r], i) => { const p = cellToWorld(c, r); i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y); }); };
         ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-        trace(); ctx.strokeStyle = rgba(map.roadColor, 0.3); ctx.lineWidth = s * 0.86; ctx.shadowColor = map.roadColor; ctx.shadowBlur = 16; ctx.stroke(); ctx.shadowBlur = 0;
-        trace(); ctx.strokeStyle = '#0b1322'; ctx.lineWidth = s * 0.76; ctx.stroke();
-        trace(); ctx.strokeStyle = '#1f2a3d'; ctx.lineWidth = s * 0.64; ctx.stroke();
-        trace(); ctx.strokeStyle = '#2b3a54'; ctx.lineWidth = s * 0.46; ctx.stroke();
-        trace(); ctx.strokeStyle = rgba(map.roadColor, 0.7); ctx.lineWidth = 2.5; ctx.setLineDash([8, 12]); ctx.lineDashOffset = -T * 34; ctx.stroke();
+        ctx.beginPath(); path.forEach(([c, r], i) => { const p = cellToWorld(c, r); i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y); });
+        ctx.strokeStyle = rgba(map.roadColor, 0.7); ctx.lineWidth = 2.5; ctx.setLineDash([8, 12]); ctx.lineDashOffset = -T * 34; ctx.stroke();
         ctx.restore();
 
         const a = cellToWorld(path[0][0], path[0][1]);
@@ -2003,6 +2326,84 @@
         ctx.strokeStyle = rgba(col, 1 - k); ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 0, 18 + k * 36, 0, TAU); ctx.stroke();
         const lg = ctx.createLinearGradient(0, -100, 0, 0); lg.addColorStop(0, rgba(col, 0)); lg.addColorStop(1, rgba(col, 0.55 * (1 - k)));
         ctx.fillStyle = lg; const w = 9 * (1 - k) + 2; ctx.fillRect(-w, -100, w * 2, 100);
+        ctx.restore();
+      }
+
+      // 第 6 步（单位外观）：6 种基础炮塔的细节，画在原有造型上面，跟着炮管一起后座（流畅模式不画）
+      function drawTowerTrim(type, rc, T, col, ratio) {
+        ctx.save();
+        if (type === 'pulse') {
+          ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 0.9; ctx.beginPath();
+          ctx.moveTo(4 - rc, -5.4); ctx.lineTo(19 - rc, -5.4); ctx.moveTo(4 - rc, 4.6); ctx.lineTo(19 - rc, 4.6); ctx.stroke();
+          ctx.strokeStyle = rgba(col, 0.75); ctx.lineWidth = 1.2; ctx.beginPath(); ctx.ellipse(0, 0, 12.5, 4.5, T * 2.2, 0, TAU); ctx.stroke();
+        } else if (type === 'scatter') {
+          ctx.fillStyle = '#fbbf24';
+          for (let i = 0; i < 6; i++) { const a = i * TAU / 6; ctx.beginPath(); ctx.arc(Math.cos(a) * 7, Math.sin(a) * 7, 1.1, 0, TAU); ctx.fill(); }
+          for (const an of [-0.32, 0.32]) { ctx.save(); ctx.rotate(an); ctx.fillStyle = col; ctx.fillRect(9 - rc, -1.2, 3, 2.4); ctx.restore(); }
+        } else if (type === 'frost') {
+          ctx.strokeStyle = 'rgba(165,243,252,0.65)'; ctx.lineWidth = 1; ctx.setLineDash([3, 4]); ctx.lineDashOffset = -T * 6;
+          ctx.beginPath(); ctx.arc(0, 0, 14, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+        } else if (type === 'rail') {
+          ctx.fillStyle = metal('#94a3b8'); ctx.fillRect(33.5 - rc, -6.5, 2.2, 13);
+          ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fillRect(6 - rc, -6, 26, 0.8);
+        } else if (type === 'plasma') {
+          ctx.strokeStyle = 'rgba(254,205,211,0.55)'; ctx.lineWidth = 1; ctx.setLineDash([2.5, 3.5]); ctx.lineDashOffset = T * 8;
+          ctx.beginPath(); ctx.arc(0, 0, 15.5, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+          ctx.fillStyle = metal('#991b1b'); ctx.beginPath(); ctx.moveTo(10 - rc, -4); ctx.lineTo(14 - rc, -8); ctx.lineTo(16 - rc, -4); ctx.closePath(); ctx.fill();
+          ctx.beginPath(); ctx.moveTo(10 - rc, 4); ctx.lineTo(14 - rc, 8); ctx.lineTo(16 - rc, 4); ctx.closePath(); ctx.fill();
+        } else if (type === 'sniper') {
+          ctx.fillStyle = metal('#1e293b'); ctx.fillRect(-4, -11, 10, 4.5);
+          glowDot(1, -8.8, 2.6, '#38bdf8', 0.7);
+          ctx.strokeStyle = '#475569'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(-2, 6); ctx.lineTo(-7, 12); ctx.moveTo(2, 6); ctx.lineTo(7, 12); ctx.stroke();
+        } else if (type === 'vortex') {
+          for (let i = 0; i < 6; i++) { const a = T * 4 + i * TAU / 6; ctx.fillStyle = rgba('#e9d5ff', 0.8); ctx.beginPath(); ctx.arc(Math.cos(a) * 13, Math.sin(a) * 13, 1.1, 0, TAU); ctx.fill(); }
+          ctx.fillStyle = '#c084fc'; ctx.fillRect(21 - rc, -4, 2, 8);
+        } else if (type === 'aegis') {
+          ctx.strokeStyle = 'rgba(167,243,208,0.7)'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(0, 0, 13.5, -0.9, 0.9); ctx.stroke();
+          ctx.fillStyle = '#34d399'; ctx.fillRect(18 - rc, -5, 2, 10);
+        } else if (type === 'tesla') {
+          ctx.strokeStyle = rgba(col, 0.9); ctx.lineWidth = 1; ctx.beginPath();
+          for (let i = 0; i < 4; i++) { const a = T * 2 + i * TAU / 4; ctx.moveTo(Math.cos(a) * 11, Math.sin(a) * 11); ctx.lineTo(Math.cos(a + 0.5) * 14, Math.sin(a + 0.5) * 14); }
+          ctx.stroke();
+          ctx.fillStyle = metal('#93c5fd'); ctx.fillRect(22 - rc, -5, 2, 10);
+        } else if (type === 'gatling') {
+          ctx.strokeStyle = 'rgba(203,213,225,0.7)'; ctx.lineWidth = 1; ctx.setLineDash([2, 3]); ctx.lineDashOffset = -T * 10;
+          ctx.beginPath(); ctx.arc(0, 0, 12.5, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+          ctx.fillStyle = '#0f172a'; ctx.fillRect(26 - rc, -6, 1.8, 12);
+        } else if (type === 'flame') {
+          ctx.fillStyle = '#fb923c'; ctx.fillRect(19 - rc, -3.5, 4, 7);
+          ctx.strokeStyle = 'rgba(253,186,116,0.7)'; ctx.lineWidth = 1; ctx.setLineDash([2, 3]); ctx.lineDashOffset = -T * 8;
+          ctx.beginPath(); ctx.arc(0, 0, 11.5, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+        } else if (type === 'mortar') {
+          ctx.fillStyle = '#18181b'; for (const [x, y] of [[2, -6.5], [14, -6.5], [2, 6.5], [14, 6.5]]) { ctx.beginPath(); ctx.arc(x - rc, y, 0.9, 0, TAU); ctx.fill(); }
+        } else if (type === 'summon') {
+          for (let i = 0; i < 3; i++) { const a = T * 1.5 + i * TAU / 3; glowDot(Math.cos(a) * 15, Math.sin(a) * 15, 2.4, '#ddd6fe', 0.9); }
+        } else if (type === 'cryo') {
+          ctx.strokeStyle = 'rgba(224,242,254,0.5)'; ctx.lineWidth = 0.8; ctx.beginPath();
+          for (const yy of [-3, 0, 3]) { ctx.moveTo(2 - rc, yy); ctx.lineTo(14 - rc, yy); }
+          ctx.stroke();
+          glowDot(33 - rc, 0, 3 + Math.sin(T * 9), '#e0f2fe', 0.7);
+        } else if (type === 'trap') {
+          ctx.fillStyle = '#d4a373';
+          for (let i = 0; i < 4; i++) { const a = i * TAU / 4 + Math.PI / 4; ctx.save(); ctx.rotate(a); ctx.beginPath(); ctx.moveTo(12, -2); ctx.lineTo(16, 0); ctx.lineTo(12, 2); ctx.fill(); ctx.restore(); }
+        } else if (type === 'missile') {
+          ctx.fillStyle = metal('#64748b'); ctx.beginPath(); ctx.moveTo(-6 - rc, -10); ctx.lineTo(-11 - rc, -15); ctx.lineTo(-2 - rc, -10); ctx.closePath(); ctx.fill();
+          ctx.beginPath(); ctx.moveTo(-6 - rc, 10); ctx.lineTo(-11 - rc, 15); ctx.lineTo(-2 - rc, 10); ctx.closePath(); ctx.fill();
+        } else if (type === 'prism') {
+          ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(-3, -4); ctx.lineTo(5, -6); ctx.stroke();
+          glowDot(21 - rc, 0, 2.5, '#ffffff', 0.9);
+        } else if (type === 'beacon') {
+          ctx.fillStyle = 'rgba(253,230,138,0.9)'; ctx.beginPath(); ctx.arc(-1, 0, 4, 0, TAU); ctx.fill();
+          ctx.fillStyle = `rgba(254,240,138,${0.4 + 0.6 * (0.5 + 0.5 * Math.sin(T * 4))})`; ctx.beginPath(); ctx.arc(-1, 0, 1.8, 0, TAU); ctx.fill();
+        } else if (type === 'venom') {
+          const dy = ((T * 2.4) % 1) * 9; ctx.fillStyle = rgba('#86efac', 0.9); ctx.beginPath(); ctx.arc(16 - rc, 4 + dy, 1.4, 0, TAU); ctx.fill();
+          ctx.fillStyle = '#052e16'; ctx.fillRect(19 - rc, -5, 2, 10);
+        } else if (type === 'magnet') {
+          ctx.fillStyle = '#ef4444'; ctx.fillRect(19 - rc, -6, 3, 5); ctx.fillStyle = '#3b82f6'; ctx.fillRect(19 - rc, 1, 3, 5);
+        } else if (type === 'nova') {
+          ctx.strokeStyle = 'rgba(253,186,116,0.6)'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]); ctx.lineDashOffset = T * 9; ctx.beginPath(); ctx.arc(0, 0, 15, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+          ctx.fillStyle = '#7c2d12'; ctx.fillRect(25 - rc, -4, 2, 8);
+        }
         ctx.restore();
       }
 
@@ -2032,7 +2433,11 @@
         poly(6, 21, Math.PI / 6);
         const bg = ctx.createLinearGradient(0, -21, 0, 21); bg.addColorStop(0, '#94a3b8'); bg.addColorStop(0.5, '#475569'); bg.addColorStop(1, '#1e293b');
         ctx.fillStyle = bg; ctx.fill(); ctx.strokeStyle = t.level >= 3 ? '#fde047' : '#0f172a'; ctx.lineWidth = 2; ctx.stroke();
-        poly(6, 15, Math.PI / 6); ctx.fillStyle = '#0f172a'; ctx.fill(); ctx.strokeStyle = rgba(col, 0.9); ctx.lineWidth = 1.6; ctx.stroke();
+        poly(6, 18.5, Math.PI / 6); ctx.strokeStyle = 'rgba(255,255,255,0.16)'; ctx.lineWidth = 1.2; ctx.stroke(); // 金属高光边
+        poly(6, 15, Math.PI / 6);
+        const core = ctx.createRadialGradient(-3, -4, 1, 0, 0, 14); core.addColorStop(0, rgba(col, 0.55)); core.addColorStop(0.45, '#0f172a'); core.addColorStop(1, '#020617');
+        ctx.fillStyle = core; ctx.fill(); ctx.strokeStyle = rgba(col, 0.9); ctx.lineWidth = 1.6; ctx.stroke();
+        ctx.fillStyle = rgba(col, 0.45); ctx.beginPath(); ctx.arc(0, 0, 3.2, 0, TAU); ctx.fill(); // 中心光点
         ctx.beginPath(); ctx.arc(0, 0, 24, -Math.PI / 2, -Math.PI / 2 + TAU * ratio);
         ctx.strokeStyle = ratio >= 0.99 ? '#34d399' : '#fbbf24'; ctx.lineWidth = 2.4; ctx.stroke();
 
@@ -2044,9 +2449,9 @@
         if (def.elite) for (let i = 0; i < 3; i++) { const oa = T * 1.6 + i * 2.094; glowDot(Math.cos(oa) * 27, Math.sin(oa) * 27, 5, col, 0.8); }
         ctx.rotate(t.angle);
         const mf = T - (t.fireAt === undefined ? -99 : t.fireAt);
-        if (mf < 0.09) { const k = 1 - mf / 0.09; glowDot(25, 0, 8 + 9 * k, col, 0.85 * k); glowDot(25, 0, 3 + 4 * k, '#ffffff', 0.9 * k); }
-        // 开火后坐：开火后 0.14 秒内炮管向后缩一下（第 3 步）
-        const kick = mf < 0.14 ? (1 - mf / 0.14) * 2.5 : 0;
+        if (mf < 0.12) { const k = 1 - mf / 0.12; glowDot(25, 0, 10 + 14 * k, col, 0.9 * k); glowDot(25, 0, 4 + 6 * k, '#ffffff', 0.95 * k); ctx.save(); ctx.globalAlpha = k; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.5; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(29, 0); ctx.lineTo(29 + 14 + 16 * k, 0); ctx.stroke(); ctx.restore(); }
+        // 开火后坐：弹簧式回弹（先后缩 6 像素，然后轻微越过原位再回来）
+        const kick = mf < 0.5 ? 6 * Math.exp(-mf * 9) * Math.cos(mf * 14) : 0;
         const rc = Math.pow(1 - ratio, 3) * 4 + kick;
         switch (t.type) {
           case 'pulse':
@@ -2146,6 +2551,7 @@
             ctx.fillStyle = '#292524'; ctx.beginPath(); ctx.arc(0, 0, 12, 0, TAU); ctx.fill();
             glowDot(0, 0, 11 + Math.sin(T * 5) * 1.5, col, 0.95); break;
         }
+        if (settings.quality !== 'low') drawTowerTrim(t.type, rc, T, col, ratio);
         if (ratio < 0.2) { const fa = 1 - ratio / 0.2; glowDot(30 - rc, 0, 18 * fa + 4, '#ffffff', 0.7 * fa); glowDot(30 - rc, 0, 26 * fa + 4, col, 0.7 * fa); }
         if (age < 0.8) { ctx.save(); ctx.rotate(-t.angle); pulseFx(age / 0.8, '#67e8f9'); ctx.restore(); }
         if (fl < 0.7) { ctx.save(); ctx.rotate(-t.angle); pulseFx(fl / 0.7, '#fde047'); ctx.restore(); }
@@ -2269,8 +2675,10 @@
         const g = grid, map = MAPS[state.mapIndex], T = state.time, W = g.viewW, H = g.viewH;
         ctx.save();
         if (state.shake > 0) ctx.translate((Math.random() - 0.5) * state.shake, (Math.random() - 0.5) * state.shake);
+        ctx.translate(cam.x, cam.y); ctx.scale(cam.z, cam.z);
+        const cb = document.getElementById('btn-cam-reset'); if (cb) { const want = cam.z > 1.01 ? 'block' : 'none'; if (cb.style.display !== want) cb.style.display = want; }
         drawScene(g, map);
-        {
+        if (settings.quality !== 'low') {
           const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.75);
           vg.addColorStop(0, 'rgba(2,6,23,0)'); vg.addColorStop(1, 'rgba(2,6,23,0.55)');
           ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
@@ -2315,10 +2723,11 @@
           ctx.globalAlpha = 1;
         }
         for (const pr of state.projectiles) {
-          const len = pr.type === 'nova' ? 26 : 18, r = { pulse: 6, scatter: 4.5, frost: 6, plasma: 9, vortex: 8, aegis: 7, nova: 11, mortar: 10, missile: 10, flame: 8, gatling: 3.6 }[pr.type] || 6;
+          const len = pr.type === 'nova' ? 40 : 30, r = { pulse: 6, scatter: 4.5, frost: 6, plasma: 9, vortex: 8, aegis: 7, nova: 11, mortar: 10, missile: 10, flame: 8, gatling: 3.6 }[pr.type] || 6;
           const tx = pr.x - Math.cos(pr.angle) * len, ty = pr.y - Math.sin(pr.angle) * len;
           const tg = ctx.createLinearGradient(tx, ty, pr.x, pr.y); tg.addColorStop(0, rgba(pr.color, 0)); tg.addColorStop(1, rgba(pr.color, 0.85));
           ctx.strokeStyle = tg; ctx.lineWidth = r * 0.9; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(pr.x, pr.y); ctx.stroke();
+          if (settings.quality !== 'low') { const fx = pr.x - Math.cos(pr.angle) * len * 2.2, fy = pr.y - Math.sin(pr.angle) * len * 2.2; const fg = ctx.createLinearGradient(fx, fy, pr.x, pr.y); fg.addColorStop(0, rgba(pr.color, 0)); fg.addColorStop(1, rgba(pr.color, 0.3)); ctx.strokeStyle = fg; ctx.lineWidth = r * 2; ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(pr.x, pr.y); ctx.stroke(); }
           glowDot(pr.x, pr.y, r * 2.2, pr.color, 0.9);
           if (pr.type === 'vortex') { ctx.strokeStyle = '#f3e8ff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(pr.x, pr.y, r, T * 12, T * 12 + 4); ctx.stroke(); }
           ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(pr.x, pr.y, r * 0.42, 0, TAU); ctx.fill();
@@ -2418,10 +2827,26 @@
         syncUI();
       }
 
+      canvas.style.touchAction = 'none';
+      attachPanZoom(canvas, {
+        getPt: (cx, cy) => clientToCanvasPoint(cx, cy),
+        get: () => cam,
+        set: v => { cam = v; },
+        clamp: v => clampCamObj(v)
+      });
+      const camResetBtn = document.createElement('button');
+      camResetBtn.id = 'btn-cam-reset'; camResetBtn.type = 'button'; camResetBtn.textContent = '重置视角';
+      camResetBtn.style.cssText = 'position:absolute;top:104px;left:12px;z-index:60;display:none;border-radius:12px;padding:5px 12px;font-size:12px;font-weight:800;border:1px solid rgba(34,211,238,.6);background:rgba(15,23,42,.9);color:#67e8f9;box-shadow:0 0 12px rgba(34,211,238,.35)';
+      camResetBtn.addEventListener('click', (ev) => { ev.stopPropagation(); cam = { x: 0, y: 0, z: 1 }; playUiClick(440); });
+      if (canvas.parentElement) canvas.parentElement.appendChild(camResetBtn);
+      // 双击（手机上是双指以外的快速两次点按）直接放置：同一格子两次点击间隔在 400 毫秒内
+      let lastCellTap = null;
       canvas.addEventListener('click', (ev) => {
         ensureAudio(); startBgmLoop();
+        if (canvas._moved) return;
         if (state.mode !== 'play') return;
-        const pt = clientToCanvasPoint(ev.clientX, ev.clientY);
+        const pt0 = clientToCanvasPoint(ev.clientX, ev.clientY);
+        const pt = { x: (pt0.x - cam.x) / cam.z, y: (pt0.y - cam.y) / cam.z };
         const c = Math.floor((pt.x - grid.x) / grid.cell);
         const r = Math.floor((pt.y - grid.y) / grid.cell);
         if (c < 0 || c >= grid.cols || r < 0 || r >= grid.rows) return;
@@ -2432,7 +2857,15 @@
         }
         state.selectedPlacedId = null;
         if (isPathCell(c, r)) { showToast('道路上不能放置炮塔'); playUiClick(260); return; }
+        const nowT = performance.now();
+        const isDouble = !!(lastCellTap && lastCellTap.c === c && lastCellTap.r === r && nowT - lastCellTap.t < 400);
+        lastCellTap = { c, r, t: nowT };
         state.ghost = { c, r, type: state.selectedTowerType };
+        if (isDouble) {
+          lastCellTap = null;
+          confirmGhostPlacement();
+          return;
+        }
         playUiClick(520);
         syncUI();
       });
@@ -2442,7 +2875,7 @@
       document.getElementById('btn-upgrade').addEventListener('click', () => {
         const t = state.towers.find(item => item.id === state.selectedPlacedId);
         if (!t) return;
-        const cost = Math.round(TOWERS[t.type].cost * (0.75 + t.level * 0.45));
+        const cost = upgradeCost(TOWERS[t.type].cost, t.level);
         if (state.gold < cost) { showToast('资金不足'); playUiClick(240); return; }
         state.gold -= cost; t.level += 1;
         state.shockwaves.push({ x: t.x, y: t.y, r: 8, maxR: 54, color: '#38bdf8', alpha: 0.9 });
@@ -2452,7 +2885,7 @@
         const idx = state.towers.findIndex(item => item.id === state.selectedPlacedId);
         if (idx === -1) return;
         const t = state.towers[idx];
-        state.gold += Math.round(TOWERS[t.type].cost * 0.65 * t.level);
+        state.gold += sellRefund(TOWERS[t.type].cost, t.level);
         state.towers.splice(idx, 1); state.selectedPlacedId = null;
         saveCurrentRun(); playUiClick(360); syncUI();
       });
@@ -2466,7 +2899,7 @@
         sfx('overdrive'); showToast('超载脉冲开启！'); syncUI();
       });
       document.getElementById('btn-autoskip').addEventListener('click', () => { state.autoSkip = !state.autoSkip; playUiClick(620); syncUI(); });
-      document.getElementById('btn-speed').addEventListener('click', () => { state.speed = state.speed === 1 ? 2 : 1; playUiClick(700); syncUI(); });
+      document.getElementById('btn-speed').addEventListener('click', () => { const mx = saveData.speedMax || 2; state.speed = state.speed >= mx ? 1 : state.speed + 1; playUiClick(700); syncUI(); });
       document.getElementById('btn-music').addEventListener('click', () => { state.musicEnabled = !state.musicEnabled; ensureAudio(); startBgmLoop(); playUiClick(580); syncUI(); });
       document.getElementById('btn-manage').addEventListener('click', () => {
         const modal = document.getElementById('manage-modal'); modal.classList.remove('hidden'); modal.classList.add('flex'); renderManagePanel(); playUiClick(620);
@@ -2482,7 +2915,7 @@
       document.getElementById('btn-sell-all').addEventListener('click', () => {
         if (!state.towers.length) { showToast('没有可出售的炮塔'); return; }
         let total = 0;
-        for (const t of state.towers) total += Math.round(TOWERS[t.type].cost * 0.65 * t.level);
+        for (const t of state.towers) total += sellRefund(TOWERS[t.type].cost, t.level);
         state.gold += total; state.towers = []; state.selectedPlacedId = null;
         saveCurrentRun(); showToast(`已一键卖掉全部炮塔，获得 $${total}`); playUiClick(360); syncUI(); renderManagePanel();
       });
@@ -2518,7 +2951,7 @@
       });
       document.getElementById('btn-start-game').addEventListener('click', () => { ensureAudio(); startBgmLoop(); startNewRun(); });
       // 新主页：开始 / 装备 / 战术 / 实验室 / 商店 / 设置
-      const refreshHome = () => { document.getElementById('home-crystal').textContent = saveData.crystal; };
+      const refreshHome = () => { document.getElementById('home-crystal').textContent = saveData.crystal; refreshLevelBadge(); };
       const showMenuTab = (tab) => {
         state.menuTab = tab;
         document.getElementById('menu-overlay').dataset.view = tab === 'maps' ? 'maps' : 'sub';
@@ -2539,9 +2972,65 @@
       document.getElementById('set-landscape').addEventListener('click', () => document.getElementById('btn-menu-landscape').click());
       document.getElementById('set-export').addEventListener('click', () => document.getElementById('btn-export-save').click());
       document.getElementById('set-import').addEventListener('click', () => document.getElementById('btn-import-save').click());
+      const qBtn = document.getElementById('set-quality');
+      const refreshQ = () => { qBtn.textContent = settings.quality === 'low' ? '画质：流畅（省性能）' : '画质：高'; };
+      refreshQ();
+      qBtn.addEventListener('click', () => { settings.quality = settings.quality === 'low' ? 'high' : 'low'; saveQualitySetting(); refreshQ(); playUiClick(440); });
       refreshHome();
       // 更新日志：每次更新都在这里加一条，最新的放在最前面（date 为日期，items 为内容）
       const CHANGELOG = [
+        { date: '2026-12-20（双击放置与存档检查）', items: [
+          '双击空格子（手机上快速点两下）可以直接放置当前选中的炮塔，不需要再点确定。单击仍然只是预览，可以用确定或取消。',
+          '存档无法写入浏览器时（例如浏览器禁止本站存储），会提示一次，请导出存档备份。'
+        ] },
+        { date: '2026-12-19（视角缩放）', items: [
+          '战场可以拖动平移、用鼠标滚轮或两个手指缩放；放大后可以点击"重置视角"。点击放炮塔不受影响。',
+          '技能树也可以拖动、滚轮缩放和双指缩放，打开时视角比之前略小，节点不会挤在一起。'
+        ] },
+        { date: '2026-12-19（技能树放大）', items: [
+          '技能树放大，填满左右空间，节点和文字更清楚。'
+        ] },
+        { date: '2026-12-19（技能树平移）', items: [
+          '技能树可以用鼠标或手指拖动平移视角，技能扩展到 12 个。',
+          '新增 6 个技能：攻击速度、射程、漏怪减伤、卖出返还、首领矩晶、战术冷却，每个最多 3 级。'
+        ] },
+        { date: '2026-12-19（单位外观三）', items: [
+          '其余 16 种炮塔加了细节：能量点、护盾弧、电弧、弹链环、喷口、迫击炮铆钉、召唤符文、冷却翼、尖刺、导弹尾翼、棱镜高光、信标灯、毒滴、磁极、热能环等。',
+          '这些细节跟着炮管一起后座；流畅模式下不显示。'
+        ] },
+        { date: '2026-12-19（单位外观二）', items: [
+          '脉冲、散射、冰冻、轨道、等离子、狙击 6 种基础炮塔加了细节：枪管高光、转动的能量环、弹药点、冰晶环、导轨端头、狙击镜和支架。',
+          '这些细节跟着炮管一起后座；流畅模式下不显示。'
+        ] },
+        { date: '2026-12-19（单位外观）', items: [
+          '所有炮塔底座加了金属高光边，内圈改成带中心光点的渐变核心，看起来更有质感。',
+          '每种炮塔的造型还会在之后的更新里逐个加强。'
+        ] },
+        { date: '2026-12-19（子弹和后座力）', items: [
+          '炮塔开火后炮管会先后缩、再弹回，有轻微回弹的手感。',
+          '子弹拖尾更长，带一层柔和的光；击中时有火花。',
+          '炮口闪光更明显。流畅模式下会减少额外的光效。'
+        ] },
+        { date: '2026-12-19（技能树）', items: [
+          '实验室升级旁边的"技能"改名为"技能树"。进入后中间是技能点，六个技能像叶子一样从中间散开；点一下选中，下方按钮升级。',
+          '主页左下角的等级显示改成圆形进度环和渐变进度条。'
+        ] },
+        { date: '2026-12-19（等级和技能）', items: [
+          '主页左下角显示等级和经验。每升一级所需经验固定为 300，最高 30 级。',
+          '通关获得 200 经验（噩梦 300）；无尽模式结束按波数给经验（每波 15）。每升一级获得 1 个技能点。',
+          '实验室升级旁边新增"技能树"：开局金币、矩晶收益、升级折扣、全塔伤害、核心耐久、通行证折扣，每个最多 3 级。',
+          '等级和技能都会自动存档。'
+        ] },
+        { date: '2026-12-19（无尽和速度）', items: [
+          '无尽模式血量改为每过一波所有怪物 +10 HP，不再按倍数暴涨。',
+          '商店分两个主按钮：单位商店和速度通行证。速度通行证用矩晶购买 3X 到 10X，要按顺序买。',
+          '速度 6X 以上会拆成小步计算，不会穿过敌人。'
+        ] },
+        { date: '2026-12-19（地图和性能）', items: [
+          '地图第 4 步：底板、草地和路面底色预先画好，不再每帧重画，手机上会更流畅。',
+          '路面中间多了一条淡淡的亮线，层次更清楚。',
+          '设置里新增"画质"：卡顿的手机可以选"流畅"，会减少水波、星点、草叶和阴影等效果。'
+        ] },
         { date: '2026-12-19（版本 1.1）', items: [
           '版本升级到 1.1。',
           '敌人美化：被打中时闪白，行走时身体轻微伸缩，线条更平滑。',
@@ -2669,7 +3158,9 @@
       function loop(ts) {
         const dt = Math.min(0.05, (ts - lastTs) / 1000);
         lastTs = ts;
-        update(dt);
+        // 高倍速时把模拟拆成小步（每步不超过 1/30 秒），子弹和敌人不会穿过判定范围
+        const steps = Math.max(1, Math.ceil(dt * state.speed * 30));
+        for (let i = 0; i < steps; i++) update(dt / steps);
         draw();
         requestAnimationFrame(loop);
       }
