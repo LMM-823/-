@@ -267,6 +267,7 @@
             <button type="button" data-diff="hell" class="diff-btn btn-tactile rounded-xl border border-slate-700 bg-slate-900/80 px-2 py-1 font-bold text-slate-300">地狱</button>
             <button type="button" data-diff="endless" class="diff-btn btn-tactile rounded-xl border border-slate-700 bg-slate-900/80 px-2 py-1 font-bold text-slate-300">无尽</button>
             <button type="button" data-diff="nightmare" class="diff-btn btn-tactile rounded-xl border border-slate-700 bg-slate-900/80 px-2 py-1 font-bold text-slate-300">噩梦</button>
+            <p id="reward-hint" class="w-full text-[11px] text-amber-200"></p>
             <button type="button" id="btn-menu-landscape" title="切换横屏" aria-label="切换横屏" class="hidden btn-tactile flex items-center gap-1 rounded-xl border border-sky-400/60 bg-sky-500/20 px-2.5 py-1 font-bold text-sky-300">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                 <rect x="2" y="12" width="16" height="9" rx="2"/>
@@ -378,12 +379,12 @@
 
       // ==================== 常量与配置 ====================
       const MAPS = [
-        { name: '赤红礁盘', theme: 'lava', roadColor: '#f43f5e', grassA: '#134e4a', grassB: '#0f766e', path: [[0,2],[1,2],[2,2],[2,1],[2,0],[3,0],[4,0],[5,0],[5,1],[5,2],[5,3],[5,4],[6,4],[7,4],[8,4],[8,3],[8,2],[8,1],[9,1],[10,1],[11,1]] },
-        { name: '蔚蓝潮汐', theme: 'bubble', roadColor: '#38bdf8', grassA: '#1e3a5f', grassB: '#1d4ed8', path: [[0,4],[1,4],[1,5],[2,5],[3,5],[4,5],[4,4],[4,3],[4,2],[4,1],[5,1],[6,1],[7,1],[7,2],[7,3],[7,4],[8,4],[9,4],[9,3],[10,3],[11,3]] },
-        { name: '琥珀沙洲', theme: 'sand', roadColor: '#f59e0b', grassA: '#3f6212', grassB: '#4d7c0f', path: [[0,1],[1,1],[2,1],[2,2],[2,3],[2,4],[3,4],[4,4],[5,4],[6,4],[6,3],[6,2],[6,1],[7,1],[7,0],[8,0],[8,1],[8,2],[9,2],[10,2],[11,2]] },
-        { name: '翡翠林海', theme: 'forest', roadColor: '#10b981', grassA: '#064e3b', grassB: '#047857', path: [[0,5],[1,5],[1,4],[1,3],[2,3],[3,3],[3,2],[3,1],[4,1],[5,1],[5,2],[5,3],[5,4],[6,4],[7,4],[7,5],[8,5],[9,5],[9,4],[9,3],[10,3],[11,3]] },
-        { name: '紫晶星环', theme: 'crystal', roadColor: '#c084fc', grassA: '#312e81', grassB: '#3730a3', path: [[0,3],[1,3],[2,3],[2,2],[2,1],[2,0],[3,0],[4,0],[5,0],[6,0],[6,1],[6,2],[6,3],[6,4],[6,5],[7,5],[8,5],[8,4],[9,4],[10,4],[11,4]] },
-        { name: '极光海峡', theme: 'aurora', roadColor: '#2dd4bf', grassA: '#134e4a', grassB: '#155e75', path: [[0,2],[1,2],[1,1],[1,0],[2,0],[3,0],[3,1],[3,2],[3,3],[3,4],[3,5],[4,5],[5,5],[6,5],[6,4],[6,3],[7,3],[8,3],[8,4],[8,5],[9,5],[10,5],[10,4],[11,4]] }
+        { name: '赤红礁盘', theme: 'lava', roadColor: '#f43f5e', grassA: '#134e4a', grassB: '#0f766e', cols: 15, rows: 9, path: [[0,2],[3,2],[3,6],[7,6],[7,1],[10,1],[10,7],[14,7]] },
+        { name: '蔚蓝潮汐', theme: 'bubble', roadColor: '#38bdf8', grassA: '#1e3a5f', grassB: '#1d4ed8', cols: 15, rows: 9, path: [[0,6],[2,6],[2,2],[6,2],[6,7],[9,7],[9,1],[14,1]] },
+        { name: '琥珀沙洲', theme: 'sand', roadColor: '#f59e0b', grassA: '#3f6212', grassB: '#4d7c0f', cols: 15, rows: 9, path: [[0,4],[4,4],[4,8],[9,8],[9,5],[6,5],[6,1],[12,1],[12,6],[14,6]] },
+        { name: '翡翠林海', theme: 'forest', roadColor: '#10b981', grassA: '#064e3b', grassB: '#047857', cols: 15, rows: 9, path: [[0,1],[2,1],[2,5],[5,5],[5,2],[8,2],[8,7],[11,7],[11,3],[14,3]] },
+        { name: '紫晶星环', theme: 'crystal', roadColor: '#c084fc', grassA: '#312e81', grassB: '#3730a3', cols: 15, rows: 9, path: [[0,4],[3,4],[3,1],[6,1],[6,7],[9,7],[9,2],[12,2],[12,6],[14,6]] },
+        { name: '极光海峡', theme: 'aurora', roadColor: '#2dd4bf', grassA: '#134e4a', grassB: '#155e75', cols: 15, rows: 9, path: [[0,7],[4,7],[4,2],[7,2],[7,6],[11,6],[11,1],[14,1]] }
       ];
 
       const TOWERS = {
@@ -414,6 +415,11 @@
       const STORAGE_KEY = 'crimson_grid_v39_save';
       const RUN_SAVE_KEY = 'crimson_grid_v39_run';
 
+      // 通关（打完全部波次）额外矩晶奖励，难度越高越多（数值是估的，需要实测调整）。无尽模式没有通关。
+      const WIN_CRYSTAL_BONUS = { easy: 30, normal: 60, hard: 100, hell: 150, nightmare: 220 };
+      // 无尽没有终点，所以每通过指定波次给一次里程碑奖励（数值是估的，需要实测调整）
+      const ENDLESS_MILESTONE_BONUS = { 10: 60, 20: 100, 30: 150, 40: 220, 50: 300 };
+      function winBonusKey() { return state.nightmare ? 'nightmare' : state.difficulty; }
       const DIFFICULTIES = {
         easy:   { label: '简单', hpMult: 0.8,  goldStart: 300, rewardMult: 1.2 },
         normal: { label: '标准', hpMult: 1.0,  goldStart: 240, rewardMult: 1.0 },
@@ -738,39 +744,11 @@
         try { const js = JSON.stringify(saveData); localStorage.setItem(STORAGE_KEY, js); localStorage.setItem(BACKUP_KEY, js); } catch (e) { warnStorageFailed(e); }
       }
 
-      function saveCurrentRun() {
-        if (window.__importing || state.mode !== 'play') return;
-        try {
-          const payload = {
-            mapIndex: state.mapIndex,
-            difficulty: state.difficulty,
-            wave: state.wave,
-            gold: state.gold,
-            hp: state.hp,
-            runTime: state.runTime,
-            earnedCrystal: state.earnedCrystal,
-            autoUpgrade: state.autoUpgrade,
-            endless: state.endless, nightmare: state.nightmare,
-            towers: state.towers.map(t => ({ type: t.type, c: t.c, r: t.r, level: t.level }))
-          };
-          localStorage.setItem(RUN_SAVE_KEY, JSON.stringify(payload));
-        } catch (e) { warnStorageFailed(e); }
-      }
+      // 存档只保存长期进度（矩晶、已购单位、速度通行证、等级、技能树、实验室升级、出战单位、战术能力）。
+      // 局内的炮塔、金币、波次不保存；关掉游戏或退出这一局后，下次从头开始。
+      function saveCurrentRun() {}
 
-      function loadSavedRun() {
-        try {
-          const data = readJson(RUN_SAVE_KEY) || findLegacy('run');
-          if (!data) return null;
-          if (!data || !Number.isFinite(data.wave) || !Array.isArray(data.towers)) return null;
-          data.mapIndex = Math.max(0, Math.min(MAPS.length - 1, Number.isFinite(data.mapIndex) ? Math.floor(data.mapIndex) : 0));
-          data.wave = Math.max(1, Math.min(999, Math.floor(data.wave)));
-          if (!DIFFICULTIES[data.difficulty]) data.difficulty = 'normal';
-          data.hp = Number.isFinite(data.hp) ? Math.max(1, Math.floor(data.hp)) : 20;
-          data.gold = Number.isFinite(data.gold) ? data.gold : 240;
-          data.towers = data.towers.filter(t => t && TOWERS[t.type] && Number.isInteger(t.c) && Number.isInteger(t.r) && t.c >= 0 && t.c < 12 && t.r >= 0 && t.r < 7);
-          return data;
-        } catch (_) { return null; }
-      }
+      function loadSavedRun() { return null; }
 
       function clearSavedRun() {
         try { localStorage.removeItem(RUN_SAVE_KEY); } catch (_) {}
@@ -802,8 +780,7 @@
           format: BACKUP_FORMAT,
           version: 1,
           exportedAt: new Date().toISOString(),
-          save: readJson(STORAGE_KEY) || saveData,
-          run: readJson(RUN_SAVE_KEY)
+          save: readJson(STORAGE_KEY) || saveData
         };
         const stamp = new Date().toISOString().slice(0, 10);
         saveTextFile(`crimson_grid_save_${stamp}.json`, JSON.stringify(payload, null, 2))
@@ -827,8 +804,7 @@
             const js = JSON.stringify(data.save);
             localStorage.setItem(STORAGE_KEY, js);
             localStorage.setItem(BACKUP_KEY, js);
-            if (data.run && typeof data.run === 'object') localStorage.setItem(RUN_SAVE_KEY, JSON.stringify(data.run));
-            else localStorage.removeItem(RUN_SAVE_KEY);
+            clearSavedRun();
           } catch (_) {
             window.__importing = false;
             showToast('导入失败');
@@ -891,12 +867,14 @@
 
       let pathSet = new Set();
       function rebuildPathSet() {
-        const path = MAPS[state.mapIndex].path;
+        const m = MAPS[state.mapIndex];
+        grid.cols = m.cols; grid.rows = m.rows;
+        const path = m.path;
         pathSet = new Set(path.map(([c, r]) => `${c},${r}`));
       }
       function isPathCell(c, r) { return pathSet.has(`${c},${r}`); }
 
-      const grid = { cols: 12, rows: 7, cell: 56, x: 0, y: 0, viewW: window.innerWidth, viewH: window.innerHeight };
+      const grid = { cols: 15, rows: 9, cell: 56, x: 0, y: 0, viewW: window.innerWidth, viewH: window.innerHeight };
 
       function getLogicalViewport() {
         const vw = window.visualViewport ? window.visualViewport.width : window.innerWidth;
@@ -1224,6 +1202,7 @@
           state.difficulty = resumeData.difficulty || 'normal';
         }
         rebuildPathSet();
+        resizeCanvas();
         if (resumeData) state.endless = Boolean(resumeData.endless);
         if (resumeData) state.nightmare = Boolean(resumeData.nightmare);
         state.maxWaves = state.endless ? 999 : 10;
@@ -1325,7 +1304,7 @@
         document.getElementById('menu-crystal').textContent = saveData.crystal;
 
         const contBtn = document.getElementById('btn-continue-run');
-        if (contBtn) contBtn.classList.toggle('hidden', !loadSavedRun());
+        if (contBtn) contBtn.classList.add('hidden');
 
         const odBtn = document.getElementById('btn-overdrive');
         odBtn.textContent = state.overdriveTimer > 0 ? `超载 ${state.overdriveTimer.toFixed(1)}s` : (state.overdriveCd > 0 ? `冷却 ${Math.ceil(state.overdriveCd)}s` : '超载');
@@ -1490,10 +1469,10 @@
         c2.fillStyle = '#041c34';
         c2.fillRect(0, 0, w, h);
         const pad = 8;
-        const cw = (w - pad * 2) / 12;
-        const ch = (h - pad * 2) / 7;
-        for (let r = 0; r < 7; r++) {
-          for (let c = 0; c < 12; c++) {
+        const cw = (w - pad * 2) / m.cols;
+        const ch = (h - pad * 2) / m.rows;
+        for (let r = 0; r < m.rows; r++) {
+          for (let c = 0; c < m.cols; c++) {
             c2.fillStyle = (c + r) % 2 === 0 ? m.grassA : m.grassB;
             c2.fillRect(pad + c * cw, pad + r * ch, cw - 0.5, ch - 0.5);
           }
@@ -1521,6 +1500,12 @@
         document.getElementById('menu-overlay').classList.remove('hidden');
         renderMenuTabs();
       }
+      function renderRewardHint() {
+        const el = document.getElementById('reward-hint');
+        if (!el) return;
+        const ms = Object.keys(ENDLESS_MILESTONE_BONUS).map(w => w + '波 ' + ENDLESS_MILESTONE_BONUS[w]).join(' · ');
+        el.textContent = '通关奖励（矩晶）：简单 ' + WIN_CRYSTAL_BONUS.easy + ' · 标准 ' + WIN_CRYSTAL_BONUS.normal + ' · 困难 ' + WIN_CRYSTAL_BONUS.hard + ' · 地狱 ' + WIN_CRYSTAL_BONUS.hell + ' · 噩梦 ' + WIN_CRYSTAL_BONUS.nightmare + '　无尽里程碑：' + ms;
+      }
       function setMode(key) {
         if (key === 'endless') { state.endless = true; state.nightmare = false; state.difficulty = 'normal'; }
         else if (key === 'nightmare') { state.nightmare = true; state.endless = false; state.difficulty = 'normal'; }
@@ -1529,6 +1514,7 @@
       function modeKey() { return state.endless ? 'endless' : state.nightmare ? 'nightmare' : state.difficulty; }
 
       function renderMenuTabs() {
+        renderRewardHint();
         const wrap = document.getElementById('menu-content');
         if (wrap && state.menuTab !== renderMenuTabs._last) {
           renderMenuTabs._last = state.menuTab;
@@ -2097,6 +2083,13 @@
 
         if (state.spawnQueue.length === 0 && state.enemies.length === 0) {
           if (state.wave < state.maxWaves) {
+            const clearedWave = state.wave;
+            let milestoneGain = 0;
+            if (state.endless && ENDLESS_MILESTONE_BONUS[clearedWave]) {
+              milestoneGain = crystalGain(ENDLESS_MILESTONE_BONUS[clearedWave]);
+              saveData.crystal += milestoneGain;
+              state.earnedCrystal += milestoneGain;
+            }
             state.wave += 1;
             state.gold += 60 + state.wave * 10;
             const cg10 = crystalGain(10);
@@ -2107,10 +2100,10 @@
             state.spawnQueue = nightmareQueue(buildWaveQueue(state.wave));
             state.spawnTimer = state.autoSkip ? 0.05 : 1.1;
             state.banner = { t: 0, text: state.wave % 5 === 0 ? `首领波 ${state.wave}` : `第 ${state.wave} 波`, sub: state.wave % 5 === 0 ? '强敌来袭！' : '敌军逼近', color: state.wave % 5 === 0 ? '#f43f5e' : '#fbbf24' };
-            showToast(`第 ${state.wave} 波来袭`);
+            showToast(`第 ${state.wave} 波来袭` + (milestoneGain ? `　无尽里程碑奖励 +${milestoneGain} 矩晶` : ''));
             sfx('wave');
           } else {
-            const cg40 = crystalGain(40);
+            const cg40 = crystalGain(40 + (WIN_CRYSTAL_BONUS[winBonusKey()] || 0));
             saveData.crystal += cg40;
             state.earnedCrystal += cg40;
             persistSave();
@@ -2276,7 +2269,7 @@
         // 底板外圈的呼吸光边（每帧）
         const bx = g.x - 14, by = g.y - 14, bw = g.cols * s + 28, bh = g.rows * s + 28;
         ctx.save();
-        ctx.strokeStyle = `rgba(255,255,255,${0.28 + 0.15 * Math.sin(T * 1.6)})`; ctx.lineWidth = 6;
+        ctx.strokeStyle = rgba(map.roadColor, 0.45 + 0.2 * Math.sin(T * 1.6)); ctx.lineWidth = 6;
         ctx.beginPath(); ctx.roundRect(bx - 5, by - 5, bw + 10, bh + 10, 26); ctx.stroke();
         ctx.restore();
         // 底板 + 草地（静态，直接贴图）
@@ -2300,6 +2293,7 @@
         const path = map.path;
         ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
         ctx.beginPath(); path.forEach(([c, r], i) => { const p = cellToWorld(c, r); i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y); });
+        if (settings.quality !== 'low') { ctx.strokeStyle = rgba(map.roadColor, 0.16 + 0.05 * Math.sin(T * 2)); ctx.lineWidth = s * 0.7; ctx.stroke(); }
         ctx.strokeStyle = rgba(map.roadColor, 0.7); ctx.lineWidth = 2.5; ctx.setLineDash([8, 12]); ctx.lineDashOffset = -T * 34; ctx.stroke();
         ctx.restore();
 
@@ -2979,6 +2973,14 @@
       refreshHome();
       // 更新日志：每次更新都在这里加一条，最新的放在最前面（date 为日期，items 为内容）
       const CHANGELOG = [
+        { date: '2026-12-20（大地图与通关奖励）', items: [
+          '无尽模式现在也有奖励：每通过第 10、20、30、40、50 波，额外获得 60、100、150、220、300 矩晶（数值待实测调整）。',
+          '六张地图全部变大（由 12×7 扩大到 15×9），路线更长、更有变化。',
+          '地图的路面光晕和边框会跟随每张地图的主色发光，更有霓虹感。',
+          '通关奖励按难度提高：简单 30、标准 60、困难 100、地狱 150、噩梦 220 矩晶（额外奖励，数值待实测调整）。菜单里会显示各难度的奖励。',
+          '修复：读取旧存档时，炮塔位置会按所在地图的大小检查，不会因为地图变大而丢失。',
+          '存档只保存长期进度：矩晶、已购单位、速度通行证、等级、技能树、实验室升级。局内的炮塔和金币不再保存，下次从头开始（旧的“继续存档”已取消）。'
+        ] },
         { date: '2026-12-20（双击放置与存档检查）', items: [
           '双击空格子（手机上快速点两下）可以直接放置当前选中的炮塔，不需要再点确定。单击仍然只是预览，可以用确定或取消。',
           '存档无法写入浏览器时（例如浏览器禁止本站存储），会提示一次，请导出存档备份。'
@@ -3116,7 +3118,7 @@
       setInterval(refreshHud, 150);
 
       // ==================== 版本显示与自动检查更新 ====================
-      const APP_VERSION = '1.1';
+      const APP_VERSION = '1.2';
       // 更新信息文件的地址（仓库必须是公开的，否则网址无法访问）。把 REPO_NAME 换成你的仓库名。
       const UPDATE_URL = 'https://raw.githubusercontent.com/LMM-823/LMM67LMM/main/version.json';
       function isNewerVersion(remote, local) {
@@ -3165,6 +3167,7 @@
         requestAnimationFrame(loop);
       }
 
+      clearSavedRun();
       persistSave();
       rebuildPathSet();
       resizeCanvas();
