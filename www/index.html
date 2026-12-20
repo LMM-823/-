@@ -231,6 +231,7 @@
         <button type="button" id="set-landscape" class="btn-tactile rounded-xl border border-sky-400/60 bg-sky-500/20 px-3 py-2 font-bold text-sky-300">切换横屏</button>
         <button type="button" id="set-export" class="btn-tactile rounded-xl border border-slate-600 bg-slate-800/80 px-3 py-2 font-bold text-slate-200">导出存档</button>
         <button type="button" id="set-import" class="btn-tactile rounded-xl border border-slate-600 bg-slate-800/80 px-3 py-2 font-bold text-slate-200">导入存档</button>
+        <button type="button" id="set-paste-import" class="btn-tactile rounded-xl border border-slate-600 bg-slate-800/80 px-3 py-2 font-bold text-slate-200">粘贴存档内容导入</button>
         <button type="button" id="set-quality" class="btn-tactile rounded-xl border border-emerald-400/60 bg-emerald-500/15 px-3 py-2 font-bold text-emerald-200">画质：高</button>
         <p class="text-xs text-slate-400">手机卡顿时，把画质改为"流畅"（会减少水波、星点、草叶和阴影效果）。</p>
         <p class="text-xs text-slate-400">存档只保存在本机。</p>
@@ -784,7 +785,9 @@
           save: readJson(STORAGE_KEY) || saveData
         };
         const stamp = new Date().toISOString().slice(0, 10);
-        saveTextFile(`crimson_grid_save_${stamp}.json`, JSON.stringify(payload, null, 2))
+        const pretty = JSON.stringify(payload, null, 2);
+        showTextPanel('存档备份内容：点“复制全部”，发到微信“文件传输助手”或记事本保存。卸载后用“粘贴存档内容导入”即可恢复。', pretty, false);
+        saveTextFile(`crimson_grid_save_${stamp}.json`, pretty)
           .then(() => showToast('存档已导出：请把文件保存到手机里（如文件管理、微信文件传输），卸载前要保留它'))
           .catch(e => showToast(e && e.message === 'native-plugin-missing' ? '这个安装包不支持导出，请安装最新版本' : '导出失败或已取消'));
       }
@@ -807,40 +810,78 @@
           document.body.appendChild(mask);
         });
       }
+      // 显示一段可以全选、复制的文字（用于备份内容、粘贴导入）
+      function showTextPanel(title, text, editable) {
+        return new Promise(resolve => {
+          const mask = document.createElement('div');
+          mask.id = 'import-panel';
+          mask.style.cssText = 'position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;background:rgba(2,6,23,.75);padding:16px';
+          mask.innerHTML = `<div style="max-width:360px;width:100%;border-radius:18px;border:1px solid rgba(34,211,238,.5);background:#0f172a;padding:16px;color:#e2e8f0;font-size:13px;line-height:1.6">
+            <div style="margin-bottom:8px;font-weight:700">${title}</div>
+            <textarea data-txt ${editable ? '' : 'readonly'} style="width:100%;height:160px;border-radius:12px;background:#020617;color:#cbd5e1;border:1px solid #334155;padding:8px;font-size:11px;font-family:monospace"></textarea>
+            <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px;flex-wrap:wrap">
+              ${editable ? '' : '<button type="button" data-copy style="border-radius:12px;padding:8px 12px;font-weight:700;background:#1e293b;color:#7dd3fc;border:1px solid #38bdf8">复制全部</button>'}
+              <button type="button" data-close style="border-radius:12px;padding:8px 14px;font-weight:800;background:#f43f5e;color:#fff;border:0">${editable ? '取消' : '关闭'}</button>
+              ${editable ? '<button type="button" data-ok style="border-radius:12px;padding:8px 14px;font-weight:800;background:#22d3ee;color:#082f49;border:0">导入</button>' : ''}
+            </div></div>`;
+          const ta = mask.querySelector('[data-txt]');
+          ta.value = editable ? '' : text;
+          const done = v => { mask.remove(); resolve(v); };
+          mask.querySelector('[data-close]').addEventListener('click', () => done(null));
+          const cp = mask.querySelector('[data-copy]');
+          if (cp) cp.addEventListener('click', () => {
+            ta.focus(); ta.select();
+            let okCopy = false;
+            try { okCopy = document.execCommand('copy'); } catch (_) {}
+            if (okCopy) showToast('已复制');
+            else if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => showToast('已复制'), () => showToast('请长按文字手动复制'));
+            else showToast('请长按文字手动复制');
+          });
+          const ok = mask.querySelector('[data-ok]');
+          if (ok) ok.addEventListener('click', () => done(ta.value));
+          document.body.appendChild(mask);
+          ta.focus();
+        });
+      }
+
+      // 从文字内容导入（文件导入和粘贴导入共用）
+      async function importFromText(rawText, sourceLabel) {
+        const text = String(rawText || '').replace(/^\uFEFF/, '').trim();
+        let data = null;
+        try { data = JSON.parse(text); } catch (_) { data = null; }
+        if (!data || typeof data !== 'object') {
+          askConfirm('这个内容不是存档（无法解析为 JSON）。' + sourceLabel + '，内容长度：' + text.length + ' 字符。请确认选择的是“导出存档”生成的 crimson_grid_save 开头的 .json 文件，或者用“粘贴存档内容导入”。', true);
+          return;
+        }
+        if (data.format !== BACKUP_FORMAT || !data.save || typeof data.save !== 'object' || !Array.isArray(data.save.unlocked)) {
+          askConfirm('文件格式不对：找不到存档内容。' + sourceLabel + '。', true);
+          return;
+        }
+        const sv = data.save;
+        const summary = '存档内容：矩晶 ' + (sv.crystal || 0) + '，等级 ' + (sv.level || 1) + '，已购单位 ' + sv.unlocked.length + ' 个，速度 ' + (sv.speedMax || 2) + 'X。';
+        const ok = await askConfirm('导入会覆盖这台设备上的当前存档。' + summary + '<br>确定导入吗？');
+        if (!ok) return;
+        window.__importing = true;
+        try {
+          const js = JSON.stringify(sv);
+          localStorage.setItem(STORAGE_KEY, js);
+          localStorage.setItem(BACKUP_KEY, js);
+          clearSavedRun();
+        } catch (e) {
+          window.__importing = false;
+          askConfirm('写入存档失败：' + (e && e.message ? e.message : '浏览器禁止保存数据') + '。', true);
+          return;
+        }
+        showToast('存档已导入，正在刷新…');
+        setTimeout(() => location.reload(), 900);
+      }
+
       function importSaveFile(file) {
         if (!file) { askConfirm('没有收到文件。请重新点“导入存档”并选择文件。', true); return; }
+        const label = '选择的文件名：' + (file.name || '未知') + '，大小：' + (file.size || 0) + ' 字节';
         const reader = new FileReader();
-        reader.onerror = () => askConfirm('读取文件失败：' + (reader.error ? reader.error.message : '未知错误') + '。请换一个位置的文件再试。', true);
-        reader.onload = async () => {
-          const text = String(reader.result || '').replace(/^\uFEFF/, '').trim();
-          let data = null;
-          try { data = JSON.parse(text); } catch (_) { data = null; }
-          if (!data || typeof data !== 'object') {
-            askConfirm('这个文件不是存档（无法解析为 JSON）。文件大小：' + text.length + ' 字符。请选择“导出存档”生成的 crimson_grid_save 开头的 .json 文件。', true);
-            return;
-          }
-          if (data.format !== BACKUP_FORMAT || !data.save || typeof data.save !== 'object' || !Array.isArray(data.save.unlocked)) {
-            askConfirm('文件格式不对：找不到存档内容（format 应为 ' + BACKUP_FORMAT + '）。请选择“导出存档”生成的文件。', true);
-            return;
-          }
-          const sv = data.save;
-          const summary = '文件里的存档：矩晶 ' + (sv.crystal || 0) + '，等级 ' + (sv.level || 1) + '，已购单位 ' + sv.unlocked.length + ' 个，速度 ' + (sv.speedMax || 2) + 'X。';
-          const ok = await askConfirm('导入会覆盖这台设备上的当前存档。' + summary + '<br>确定导入吗？');
-          if (!ok) return;
-          window.__importing = true;
-          try {
-            const js = JSON.stringify(sv);
-            localStorage.setItem(STORAGE_KEY, js);
-            localStorage.setItem(BACKUP_KEY, js);
-            clearSavedRun();
-          } catch (e) {
-            window.__importing = false;
-            askConfirm('写入存档失败：' + (e && e.message ? e.message : '浏览器禁止保存数据') + '。', true);
-            return;
-          }
-          showToast('存档已导入，正在刷新…');
-          setTimeout(() => location.reload(), 900);
-        };
+        reader.onerror = () => askConfirm('读取文件失败：' + (reader.error ? reader.error.message : '未知错误') + '。' + label, true);
+        reader.onload = () => importFromText(reader.result, label);
         reader.readAsText(file);
       }
 
@@ -2995,6 +3036,10 @@
       document.getElementById('set-landscape').addEventListener('click', () => document.getElementById('btn-menu-landscape').click());
       document.getElementById('set-export').addEventListener('click', () => document.getElementById('btn-export-save').click());
       document.getElementById('set-import').addEventListener('click', () => document.getElementById('btn-import-save').click());
+      document.getElementById('set-paste-import').addEventListener('click', async () => {
+        const text = await showTextPanel('粘贴之前导出的存档内容，然后点“导入”。', '', true);
+        if (text && text.trim()) importFromText(text, '粘贴的内容');
+      });
       const qBtn = document.getElementById('set-quality');
       const refreshQ = () => { qBtn.textContent = settings.quality === 'low' ? '画质：流畅（省性能）' : '画质：高'; };
       refreshQ();
